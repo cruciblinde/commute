@@ -1,0 +1,67 @@
+name: Update timetable
+
+# Downloads GO Transit's official GTFS feed and rebuilds timetable.json.
+# Runs every day at 4:17 am Toronto time (09:17 UTC) and can also be run by hand
+# from the Actions tab ("Run workflow").
+on:
+  schedule:
+    - cron: "17 9 * * *"
+  workflow_dispatch:
+  push:
+    paths:
+      - "scripts/build_timetable.py"
+      - ".github/workflows/update-timetable.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-timetable
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Download GO Transit GTFS
+        run: |
+          curl --fail --location --retry 3 --retry-delay 10 \
+            -A "Mozilla/5.0 (commute timetable builder)" \
+            -o /tmp/GO-GTFS.zip \
+            "https://assets.metrolinx.com/raw/upload/Documents/Metrolinx/Open%20Data/GO-GTFS.zip"
+          ls -l /tmp/GO-GTFS.zip
+          unzip -l /tmp/GO-GTFS.zip
+
+      - name: Build timetable.json
+        run: python scripts/build_timetable.py /tmp/GO-GTFS.zip timetable.json --days 120
+
+      - name: Commit if the timetable changed
+        run: |
+          python - <<'PY'
+          import json, subprocess, sys
+          new = json.load(open("timetable.json"))
+          try:
+              old = json.loads(subprocess.run(["git", "show", "HEAD:timetable.json"], capture_output=True, text=True, check=True).stdout)
+          except Exception:
+              old = None
+          strip = lambda d: {k: v for k, v in (d or {}).items() if k != "generatedAt"}
+          changed = old is None or strip(old) != strip(new)
+          open("/tmp/changed", "w").write("1" if changed else "0")
+          print("changed" if changed else "no change (only generatedAt differs)")
+          PY
+          if [ "$(cat /tmp/changed)" = "1" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add timetable.json
+            git commit -m "Update timetable from GO Transit GTFS"
+            git push
+          fi

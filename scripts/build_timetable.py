@@ -65,9 +65,12 @@ def find_station_stop_ids(stops):
     """Map our station keys -> set of GTFS stop_ids (station code, child platforms, or name match)."""
     result = {}
     for key, spec in STATIONS.items():
-        ids = {s["stop_id"] for s in stops
-               if s["stop_id"].upper() in spec["codes"]
-               or spec["name_hint"] in s.get("stop_name", "").lower()}
+        # Prefer GO's station code (e.g. RU). Only fall back to the name if the code is missing,
+        # and then only train stations ("... GO", not "... GO Bus" or street stops).
+        ids = {s["stop_id"] for s in stops if s["stop_id"].upper() in spec["codes"]}
+        if not ids:
+            ids = {s["stop_id"] for s in stops
+                   if s.get("stop_name", "").lower() == spec["name_hint"] + " go"}
         # include child platforms of matched parent stations
         ids |= {s["stop_id"] for s in stops if s.get("parent_station") in ids}
         if not ids:

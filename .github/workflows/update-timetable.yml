@@ -32,6 +32,13 @@ jobs:
       - name: Run tests
         run: python -m unittest discover -s tests -v
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run app logic tests
+        run: TZ=America/Toronto node --test tests/logic.test.mjs
+
       - name: Download GO Transit GTFS
         run: |
           curl --fail --location --retry 3 --retry-delay 10 \

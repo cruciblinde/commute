@@ -2,12 +2,16 @@
 // All times are handled in the phone's local time zone, which for this app is Toronto.
 
 export const DEFAULTS = {
-  arriveBy: "08:50",      // be at work by
-  officeMinutes: 32,      // morning: Downsview Park -> office door (TTC + transfer + walking)
-  // evening, leaving the office:
+  arriveBy: "08:50",      // be at work by (default "Arrive by" target in the morning)
+  homeArriveBy: "18:30",  // default "Arrive by" target at Rutherford in the evening
+  bufferMinutes: 2,       // plan around the train leaving this much before its scheduled time
+  // morning
+  homeToTrain: 20,        // leave home -> on the Rutherford platform (drive, park, walk)
+  officeMinutes: 32,      // Downsview Park -> office door (Line 1, St George transfer, Line 2, walk)
+  // evening, leaving the office
   eveToStGeorge: 10,      // office door -> on Line 1 at St George (walk, Line 2 west, transfer)
   eveLine1: 30,           // Line 1 north, St George -> Downsview Park
-  eveBoard: 3,            // Downsview Park: stairs up and onto the GO train
+  eveBoard: 3,            // Downsview Park: stairs up to the GO platform
   workDays: [1, 2, 3, 4, 5], // Mon..Fri (0 = Sunday)
 };
 
@@ -85,9 +89,20 @@ export function isWorkDay(iso, settings) {
   return settings.workDays.includes(dateFromIso(iso).getDay());
 }
 
+// Earliest the train might leave: scheduled time minus the safety buffer.
+export function platformBy(train, settings) {
+  return addMinutes(train.departAt, -num(settings.bufferMinutes));
+}
+const num = (v) => Number(v) || 0;
+
+// Time on a given service day for an "HH:MM" setting.
+export function timeOn(iso, hhmm) { return at(iso, hhmm); }
+
 // ---------- To work ----------
 export function morningTrip(train, settings) {
-  const legs = legMinutes(settings.officeMinutes);
+  const legs = legMinutes(num(settings.officeMinutes));
+  const platform = platformBy(train, settings);
+  const leaveHome = addMinutes(platform, -num(settings.homeToTrain));
   const t0 = train.arriveAt;
   const atSubway = addMinutes(t0, legs.walkToSubway);
   const atStGeorge = addMinutes(atSubway, legs.line1);
@@ -97,12 +112,17 @@ export function morningTrip(train, settings) {
   const deadline = at(train.serviceDate, settings.arriveBy);
   return {
     train,
+    leave: leaveHome,
+    platform,
+    arrive: atWork,
     atWork,
     onTime: atWork <= deadline,
     minutesSpare: Math.round((deadline - atWork) / 60000),
     steps: [
-      { kind: "go", time: train.departAt, title: "GO train from Rutherford", detail: "Barrie line, southbound" },
-      { kind: "station", time: train.arriveAt, title: "Arrive Downsview Park", detail: "Walk to the subway" },
+      { kind: "car", time: leaveHome, title: "Leave home", detail: "Drive to Rutherford GO and park" },
+      { kind: "platform", time: platform, title: "On the Rutherford platform", detail: `${num(settings.bufferMinutes)} min before the train, in case it leaves early` },
+      { kind: "go", time: train.departAt, title: "GO train leaves Rutherford", detail: "Barrie line, southbound (scheduled)" },
+      { kind: "station", time: train.arriveAt, title: "Arrive Downsview Park", detail: "Down to the subway" },
       { kind: "line1", time: atSubway, title: "Line 1 south to St George", detail: "Toward Union, 11 stops" },
       { kind: "line2", time: onLine2, title: "Line 2 east at St George", detail: "1 stop to Bloor–Yonge" },
       { kind: "walk", time: atBloorYonge, title: "Arrive Bloor–Yonge", detail: "Walk to 2 Bloor St W" },
@@ -111,76 +131,88 @@ export function morningTrip(train, settings) {
   };
 }
 
-// The work day whose morning we should plan for: today if its latest on-time train
-// hasn't left yet, otherwise the next work day with service.
-export function commuteDay(tt, now, settings, horizonDays = 14) {
+// "Leave at": trains you can catch if you leave home at `from` or later.
+export function morningLeaveAt(tt, from, settings, count = 5) {
+  return trainsFrom(tt, from, "southbound")
+    .map((t) => morningTrip(t, settings))
+    .filter((p) => p.leave >= from)
+    .slice(0, count);
+}
+
+// "Arrive by": on the next work day where `target` is still ahead, the trains that get you
+// to work by `target`, latest (best) first.
+export function morningArriveBy(tt, now, target, settings, count = 5, horizonDays = 14) {
   for (let i = 0; i <= horizonDays; i++) {
-    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
-    const iso = isoDate(day);
+    const iso = isoDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + i));
     if (!isWorkDay(iso, settings) || !tt.days[iso]) continue;
-    const trips = trainsOn(tt, iso, "southbound").map((t) => morningTrip(t, settings));
-    const latest = latestOnTime(trips);
-    if (latest && latest.train.departAt >= now) return { iso, trips, latest };
+    const deadline = at(iso, target);
+    const plans = trainsOn(tt, iso, "southbound")
+      .map((t) => morningTrip(t, settings))
+      .filter((p) => p.atWork <= deadline && p.leave >= now);
+    if (plans.length) return { iso, deadline, plans: plans.reverse().slice(0, count) };
   }
   return null;
 }
 
-export function latestOnTime(trips) {
-  const ok = trips.filter((t) => t.onTime);
-  return ok.length ? ok[ok.length - 1] : null;
-}
-
-// Morning list: trains from 4:00 until two trains after the latest on-time one.
-export function morningList(day) {
-  const idx = day.trips.indexOf(day.latest);
-  return day.trips.filter((t, i) => i <= idx + 2 && t.train.departAt.getHours() >= 4 && toMinutes(t.train.depart) < 24 * 60);
-}
-
 // ---------- Home ----------
 export function eveningMinutes(settings) {
-  return Number(settings.eveToStGeorge) + Number(settings.eveLine1) + Number(settings.eveBoard);
+  return num(settings.eveToStGeorge) + num(settings.eveLine1) + num(settings.eveBoard);
 }
 
-// The trip home for one train. `leaveAt` is when you walk out of the office; by default the
-// latest time that still catches the train. Any spare time is spent waiting at Downsview Park.
+// The trip home on one train. `leaveAt` is when you walk out of the office; by default the
+// latest time that still gets you on the platform before the earliest departure.
 export function eveningTrip(train, settings, leaveAt = null) {
-  const total = eveningMinutes(settings);
-  const latestLeave = addMinutes(train.departAt, -total);
+  const platform = platformBy(train, settings);
+  const latestLeave = addMinutes(platform, -eveningMinutes(settings));
   const leave = leaveAt || latestLeave;
-  const onLine1 = addMinutes(leave, Number(settings.eveToStGeorge));
-  const atDownsview = addMinutes(onLine1, Number(settings.eveLine1));
-  const onPlatform = addMinutes(atDownsview, Number(settings.eveBoard));
-  const wait = Math.round((train.departAt - onPlatform) / 60000);
+  const onLine1 = addMinutes(leave, num(settings.eveToStGeorge));
+  const atDownsview = addMinutes(onLine1, num(settings.eveLine1));
+  const onPlatform = addMinutes(atDownsview, num(settings.eveBoard));
+  const spare = Math.round((platform - onPlatform) / 60000);
   return {
     train,
-    leaveWork: latestLeave,   // latest time you can leave and still make it
-    leave,                    // when this plan has you leaving
+    latestLeave,
+    leave,
+    platform,
+    arrive: train.arriveAt,
     home: train.arriveAt,
-    spare: wait,
+    spare,
     steps: [
       { kind: "work", time: leave, title: "Leave work", detail: "Walk to Bloor–Yonge, Line 2 west 1 stop" },
-      { kind: "line1", time: onLine1, title: "Line 1 north at St George", detail: "Toward Vaughan, 11 stops to Downsview Park" },
+      { kind: "line1", time: onLine1, title: "Line 1 north at St George", detail: "Toward Vaughan, 11 stops" },
       { kind: "station", time: atDownsview, title: "Arrive Downsview Park", detail: "Up the stairs to the GO platform" },
-      { kind: "go", time: train.departAt, title: "GO train to Rutherford",
-        detail: wait > 0 ? `Barrie line, northbound · ${wait} min to spare` : "Barrie line, northbound" },
+      { kind: "platform", time: onPlatform, title: "On the GO platform",
+        detail: spare > 0 ? `${spare} min to spare before ${fmtTime(platform).text}` : `Just in time: be there by ${fmtTime(platform).text}` },
+      { kind: "go", time: train.departAt, title: "GO train leaves Downsview Park", detail: "Barrie line, northbound (scheduled)" },
       { kind: "car", time: train.arriveAt, title: "Arrive Rutherford", detail: "Back at your car" },
     ],
   };
 }
 
-// Trains you can still catch if you leave at `now` or later, soonest first.
-export function eveningOptions(tt, now, settings, count = 8) {
-  return trainsFrom(tt, now, "northbound")
+// "Leave at": trains you can still catch leaving the office at `from`. The first is timed
+// from `from` (with any wait shown); later ones from their latest leave time.
+export function eveningLeaveAt(tt, from, settings, count = 5) {
+  const plans = trainsFrom(tt, from, "northbound")
     .map((t) => eveningTrip(t, settings))
-    .filter((e) => e.leaveWork >= now)
+    .filter((p) => p.latestLeave >= from)
     .slice(0, count);
+  if (plans.length) plans[0] = eveningTrip(plans[0].train, settings, from);
+  return plans;
 }
 
-// "If I leave now": the first train you can realistically catch, timed from now.
-export function leaveNow(tt, now, settings) {
-  const opts = eveningOptions(tt, now, settings, 2);
-  if (!opts.length) return null;
-  return { now: eveningTrip(opts[0].train, settings, now), backup: opts[1] || null };
+// "Arrive by": trains that get you to Rutherford by `target` (next day where it's still ahead),
+// latest (best) first.
+export function eveningArriveBy(tt, now, target, settings, count = 5, horizonDays = 14) {
+  for (let i = 0; i <= horizonDays; i++) {
+    const iso = isoDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + i));
+    if (!tt.days[iso]) continue;
+    const deadline = at(iso, target);
+    const plans = trainsOn(tt, iso, "northbound")
+      .map((t) => eveningTrip(t, settings))
+      .filter((p) => p.home <= deadline && p.latestLeave >= now);
+    if (plans.length) return { iso, deadline, plans: plans.reverse().slice(0, count) };
+  }
+  return null;
 }
 
 // ---------- Formatting ----------

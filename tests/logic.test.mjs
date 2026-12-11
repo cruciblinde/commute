@@ -3,7 +3,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  DEFAULTS, legMinutes, trainsFrom, morningTrip, commuteDay, morningList, eveningOptions, fmtTime,
+  DEFAULTS, legMinutes, trainsFrom, morningTrip, morningLeaveAt, morningArriveBy,
+  eveningLeaveAt, eveningArriveBy, eveningMinutes, fmtTime,
 } from "../logic.js";
 
 const tt = {
@@ -36,54 +37,77 @@ test("leg split always adds up to the total", () => {
   assert.deepEqual(legMinutes(32), { walkToSubway: 3, line1: 19, transfer: 3, line2: 2, walkToWork: 5 });
 });
 
-test("morning: 7:50 train is on time (8:31), 8:10 is 1 min late (8:51)", () => {
-  const day = commuteDay(tt, new Date(2026, 11, 11, 6, 0), S);
-  assert.equal(day.iso, "2026-12-11");
-  assert.equal(day.latest.train.trip, "b");
-  assert.equal(t(day.latest.atWork), "8:31 am");
-  const c = day.trips.find((x) => x.train.trip === "c");
-  assert.equal(c.onTime, false);
-  assert.equal(c.minutesSpare, -1);
-  assert.equal(t(c.atWork), "8:51 am");
+test("defaults match Troy's timings", () => {
+  assert.equal(S.bufferMinutes, 2);
+  assert.equal(S.homeToTrain, 20);
+  assert.equal(eveningMinutes(S), 43);
 });
 
-test("morning trip steps have the right times", () => {
-  const [train] = trainsFrom(tt, new Date(2026, 11, 11, 7, 45), "southbound").filter((x) => x.trip === "b");
-  const trip = morningTrip(train, S);
-  assert.deepEqual(trip.steps.map((s) => t(s.time)), ["7:50 am", "7:59 am", "8:02 am", "8:24 am", "8:26 am", "8:31 am"]);
+test("morning trip: leave home, platform buffer, work arrival", () => {
+  const train = trainsFrom(tt, new Date(2026, 11, 11, 6, 0), "southbound").find((x) => x.trip === "b");
+  const p = morningTrip(train, S);
+  assert.equal(t(p.platform), "7:48 am");   // 7:50 - 2 min buffer
+  assert.equal(t(p.leave), "7:28 am");      // 7:48 - 20 min
+  assert.equal(t(p.atWork), "8:31 am");
+  assert.equal(p.onTime, true);
+  assert.deepEqual(p.steps.map((s) => t(s.time)),
+    ["7:28 am", "7:48 am", "7:50 am", "7:59 am", "8:02 am", "8:24 am", "8:26 am", "8:31 am"]);
 });
 
-test("after the last on-time train, plan the next work day (skips the weekend)", () => {
-  const day = commuteDay(tt, new Date(2026, 11, 11, 7, 55), S); // Friday 7:55, 7:50 has gone
-  assert.equal(day.iso, "2026-12-14");
-  assert.equal(morningList(day).length, 4);
+test("morning leave-at: only trains you can still reach from home", () => {
+  // leaving home at 7:10: the 7:30 needs you out by 7:08, so first is 7:50
+  const plans = morningLeaveAt(tt, new Date(2026, 11, 11, 7, 10), S, 5);
+  assert.deepEqual(plans.map((p) => p.train.trip), ["b", "c", "d"].concat(plans.slice(3).map((p) => p.train.trip)));
+  assert.equal(plans[1].onTime, false);
+  assert.equal(plans[1].minutesSpare, -1);
+  // after Friday's trains are gone, the next ones are Saturday then Monday
+  const later = morningLeaveAt(tt, new Date(2026, 11, 11, 9, 0), S, 5);
+  assert.equal(later[0].train.serviceDate, "2026-12-12");
 });
 
-test("arrive-by setting changes on-time status", () => {
-  const day = commuteDay(tt, new Date(2026, 11, 11, 6, 0), { ...S, arriveBy: "09:10" });
-  assert.equal(day.latest.train.trip, "d");
-  const day2 = commuteDay(tt, new Date(2026, 11, 11, 6, 0), { ...S, officeMinutes: 25 });
-  assert.equal(day2.latest.train.trip, "c"); // 8:19 + 25 = 8:44
+test("morning arrive-by: latest train first, then earlier ones", () => {
+  let r = morningArriveBy(tt, new Date(2026, 11, 11, 6, 0), "08:50", S, 5);
+  assert.equal(r.iso, "2026-12-11");
+  assert.deepEqual(r.plans.map((p) => p.train.trip), ["b", "a"]);
+  r = morningArriveBy(tt, new Date(2026, 11, 11, 6, 0), "09:10", S, 5);
+  assert.deepEqual(r.plans.map((p) => p.train.trip), ["d", "c", "b", "a"]);
+  // Friday 7:40: too late to leave for the 7:50 (out by 7:28) -> Monday (skips weekend)
+  r = morningArriveBy(tt, new Date(2026, 11, 11, 7, 40), "08:50", S, 5);
+  assert.equal(r.iso, "2026-12-14");
+  assert.equal(r.plans[0].train.trip, "b");
 });
 
-test("evening: leave-by, backup, and after-midnight trains", () => {
-  let o = eveningOptions(tt, new Date(2026, 11, 11, 16, 30), S);
+test("evening leave-now uses 10 + 30 + 3 and the 2 min buffer", () => {
+  // Leave 4:20: on Line 1 4:30, Downsview 5:00, platform 5:03; 5:12 earliest 5:10 -> 7 min spare
+  let o = eveningLeaveAt(tt, new Date(2026, 11, 11, 16, 20), S);
   assert.equal(o[0].train.trip, "x");
-  assert.equal(t(o[0].leaveWork), "4:40 pm");
-  assert.equal(t(o[0].home), "5:22 pm");
+  assert.equal(t(o[0].leave), "4:20 pm");
+  assert.equal(t(o[0].latestLeave), "4:27 pm"); // 5:12 - 2 - 43
+  assert.equal(o[0].spare, 7);
+  assert.deepEqual(o[0].steps.map((s) => t(s.time)), ["4:20 pm", "4:30 pm", "5:00 pm", "5:03 pm", "5:12 pm", "5:22 pm"]);
   assert.equal(o[1].train.trip, "y");
-  assert.deepEqual(o[0].steps.map((s) => t(s.time)), ["4:40 pm", "4:45 pm", "4:50 pm", "5:09 pm", "5:12 pm", "5:22 pm"]);
-  // 4:41 pm: too late to leave for 5:12, so 5:27 becomes the main train
-  o = eveningOptions(tt, new Date(2026, 11, 11, 16, 41), S);
+  assert.equal(t(o[1].leave), "4:42 pm"); // later rows show their latest leave time
+  // Leave 4:28: 1 min past the latest for 5:12 -> 5:27 train
+  o = eveningLeaveAt(tt, new Date(2026, 11, 11, 16, 28), S);
   assert.equal(o[0].train.trip, "y");
-  // 23:50: the 24:10 (12:10 am) train belongs to Friday's service day
-  o = eveningOptions(tt, new Date(2026, 11, 11, 23, 30), S);
+  // late night: the 24:10 (12:10 am) train belongs to Friday's service day
+  o = eveningLeaveAt(tt, new Date(2026, 11, 11, 23, 0), S);
   assert.equal(o[0].train.trip, "z");
-  assert.equal(o[0].train.departAt.getDate(), 12);
   assert.equal(t(o[0].train.departAt), "12:10 am");
-  // and is still found at 00:05 on Saturday? leave-by 11:38 pm has passed -> next is Monday
-  o = eveningOptions(tt, new Date(2026, 11, 12, 0, 5), S);
-  assert.equal(o[0].train.serviceDate, "2026-12-14");
+});
+
+test("evening arrive-by", () => {
+  const r = eveningArriveBy(tt, new Date(2026, 11, 11, 15, 0), "17:30", S, 5);
+  assert.equal(r.iso, "2026-12-11");
+  assert.deepEqual(r.plans.map((p) => p.train.trip), ["x"]);
+  assert.equal(t(r.plans[0].leave), "4:27 pm");
+  const r2 = eveningArriveBy(tt, new Date(2026, 11, 11, 15, 0), "18:00", S, 5);
+  assert.deepEqual(r2.plans.map((p) => p.train.trip), ["y", "x"]);
+});
+
+test("buffer setting of 0 plans to the scheduled minute", () => {
+  const o = eveningLeaveAt(tt, new Date(2026, 11, 11, 16, 29), { ...S, bufferMinutes: 0 });
+  assert.equal(o[0].train.trip, "x"); // 4:29 + 43 = 5:12
 });
 
 test("real timetable.json loads and has weekday trains", () => {

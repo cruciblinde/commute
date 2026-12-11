@@ -5,12 +5,16 @@ Downsview Park GO**, plus TTC Line 1 / Line 2 to and from 2 Bloor St W.
 
 **Open it:** https://cruciblinde.github.io/commute/
 
-- **To work**: next train from Rutherford, a step-by-step trip with times, the latest train that
-  still gets you in by 8:50, and On time / Late for every morning train.
-- **Home**: a big "Leave work by" time for the next Downsview Park train you can still catch,
-  the step-by-step trip home, and the backup train with its Rutherford arrival.
-- **Settings**: arrive-by time and the Downsview Park ↔ office minutes (default 32).
-  Saved on the phone only.
+- **To work** and **Home** each have a **Leave at / Arrive by** switch.
+  - *Leave at* (now, or a time you pick): the next train you can catch, with a leave-by time,
+    the full step-by-step trip and your arrival time. The following 4 trains are collapsed below; tap to open.
+  - *Arrive by* (8:50 at work, or a time at Rutherford): the latest train that gets you there,
+    then earlier options.
+- Morning trains are marked **On time / Late for work**.
+- Every plan puts you on the GO platform a few minutes (default 2) **before** the scheduled
+  departure, in case the train leaves early.
+- **Settings**: every timing (home → platform 20, Downsview Park → office 32, office → Line 1 at
+  St George 10, Line 1 30, stairs 3, buffer 2, arrive-by times). Saved on the phone only.
 
 Scheduled times only: there is no live data and no API key. The TTC part is a fixed estimate.
 

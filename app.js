@@ -1,29 +1,30 @@
 import {
-  DEFAULTS, trainsFrom, morningTrip, commuteDay, morningList, eveningOptions,
+  DEFAULTS, morningLeaveAt, morningArriveBy, eveningLeaveAt, eveningArriveBy, eveningMinutes,
   fmtTime, fmtCountdown, dayLabel, isoDate, isWorkDay,
 } from "./logic.js";
 
 const SETTINGS_KEY = "commute.settings.v1";
+const UI_KEY = "commute.ui.v1";
 const CACHE_KEY = "commute.timetable.v1";
+const ROWS = 5; // the next train, plus 4 more collapsed below it
 
 const state = {
   tt: null,
   view: "work",
-  selectedWork: null,   // trip id chosen in the morning list
-  selectedHome: null,   // trip id chosen in the evening list
-  settings: loadSettings(),
+  settings: load(SETTINGS_KEY, DEFAULTS),
+  ui: load(UI_KEY, { workMode: "leave", homeMode: "leave", workTarget: null, homeTarget: null }),
+  leaveTime: { work: null, home: null }, // null = now (not saved, resets when the app reopens)
+  open: { work: new Set(), home: new Set() }, // collapsed rows the user opened
 };
 
-function loadSettings() {
-  try {
-    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}") };
-  } catch {
-    return { ...DEFAULTS };
-  }
+function load(key, defaults) {
+  try { return { ...defaults, ...JSON.parse(localStorage.getItem(key) || "{}") }; }
+  catch { return { ...defaults }; }
 }
-function saveSettings() {
+const save = () => {
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
-}
+  localStorage.setItem(UI_KEY, JSON.stringify(state.ui));
+};
 
 // Allow tests/screenshots to pin the clock: ?now=2026-12-14T07:20
 function now() {
@@ -34,6 +35,9 @@ function now() {
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const timeHTML = (d) => { const f = fmtTime(d); return `${f.hm}<small>${f.ap}</small>`; };
+const hhmm = (d) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+const textOf = (v) => { const [h, m] = v.split(":").map(Number); return fmtTime(new Date(2000, 0, 1, h, m)).text; };
+const keyOf = (p) => `${p.train.serviceDate}|${p.train.trip}`;
 
 async function loadTimetable() {
   try {
@@ -49,168 +53,227 @@ async function loadTimetable() {
 }
 
 function staleWarning(tt, n) {
-  const today = isoDate(n);
-  if (today > tt.lastDate) return `<div class="warn">The saved timetable ends on ${esc(tt.lastDate)}. Open the app with a connection to update it.</div>`;
-  return "";
+  return isoDate(n) > tt.lastDate
+    ? `<div class="warn">The saved timetable ends on ${esc(tt.lastDate)}. Open the app with a connection to update it.</div>` : "";
 }
 
 function stepsHTML(steps) {
-  return `<ol class="steps">${steps.map((s, i) => `
-    <li class="step ${s.kind}${i === 0 ? " first" : ""}">
+  return `<ol class="steps">${steps.map((s) => `
+    <li class="step ${s.kind}">
       <div class="t">${fmtTime(s.time).hm}<small>${fmtTime(s.time).ap}</small></div>
       <div class="rail"><span class="dot"></span></div>
       <div class="what"><b>${esc(s.title)}</b>${s.detail ? `<span>${esc(s.detail)}</span>` : ""}</div>
     </li>`).join("")}</ol>`;
 }
 
-function badge(trip, workDay, short = false) {
-  if (!workDay) return `<span class="badge neutral">No work this day</span>`;
-  if (trip.train.departAt.getHours() >= 12) return ""; // afternoon/evening train: on-time label doesn't apply
-  if (trip.onTime) return `<span class="badge ok">On time${short ? "" : " for work"}</span>`;
-  const late = -trip.minutesSpare;
-  return `<span class="badge late">Late${short ? "" : " for work"}${late > 0 ? ` · ${late} min` : ""}</span>`;
+function badge(p, short = false) {
+  if (!isWorkDay(p.train.serviceDate, state.settings) || p.train.departAt.getHours() >= 12) return "";
+  if (p.onTime) return `<span class="badge ok">On time${short ? "" : " for work"}</span>`;
+  const late = -p.minutesSpare;
+  return `<span class="badge late">Late${short ? "" : " for work"} · ${late} min</span>`;
+}
+
+// ---------- shared pieces ----------
+function modeBar(tab, n) {
+  const mode = state.ui[`${tab}Mode`];
+  const live = state.leaveTime[tab] === null;
+  const leaveVal = live ? hhmm(n) : state.leaveTime[tab];
+  const target = state.ui[`${tab}Target`] || (tab === "work" ? state.settings.arriveBy : state.settings.homeArriveBy);
+  const where = tab === "work" ? "home" : "work";
+  const dest = tab === "work" ? "At work by" : "At Rutherford by";
+  return `
+    <div class="modebar">
+      <div class="seg" role="radiogroup">
+        <button data-mode="leave" aria-pressed="${mode === "leave"}">Leave at</button>
+        <button data-mode="arrive" aria-pressed="${mode === "arrive"}">Arrive by</button>
+      </div>
+      <div class="when">
+        ${mode === "leave"
+          ? `<label for="${tab}-time">Leaving ${where}</label>
+             <input id="${tab}-time" type="time" value="${leaveVal}">
+             <button class="chip${live ? " on" : ""}" data-now>Now</button>`
+          : `<label for="${tab}-time">${dest}</label>
+             <input id="${tab}-time" type="time" value="${esc(target)}">`}
+      </div>
+    </div>`;
+}
+
+function wireModeBar(tab) {
+  const view = $(`#view-${tab}`);
+  view.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => {
+    state.ui[`${tab}Mode`] = b.dataset.mode;
+    state.open[tab].clear();
+    save(); render();
+  }));
+  const input = view.querySelector(`#${tab}-time`);
+  input.addEventListener("change", () => {
+    if (!/^\d{2}:\d{2}$/.test(input.value)) return;
+    if (state.ui[`${tab}Mode`] === "leave") state.leaveTime[tab] = input.value;
+    else { state.ui[`${tab}Target`] = input.value; save(); }
+    state.open[tab].clear();
+    render();
+  });
+  view.querySelector("[data-now]")?.addEventListener("click", () => { state.leaveTime[tab] = null; render(); });
+}
+
+function wireRows(tab) {
+  $(`#view-${tab}`).querySelectorAll("[data-toggle]").forEach((b) => b.addEventListener("click", () => {
+    const k = b.dataset.toggle;
+    const set = state.open[tab];
+    set.has(k) ? set.delete(k) : set.add(k);
+    render();
+  }));
+}
+
+// Base time for "Leave at": now, or today at the chosen time.
+function leaveBase(tab, n) {
+  const v = state.leaveTime[tab];
+  if (!v) return n;
+  const [h, m] = v.split(":").map(Number);
+  return new Date(n.getFullYear(), n.getMonth(), n.getDate(), h, m);
+}
+
+// One plan card. The first is always open; the rest are one-line rows you can open.
+function planCard(tab, p, i, n, heading) {
+  const isWork = tab === "work";
+  const k = keyOf(p);
+  const open = i === 0 || state.open[tab].has(k);
+  const day = dayLabel(p.train.serviceDate, n);
+  const dayNote = day === "Today" ? "" : ` · ${esc(day)}`;
+  const leaveLabel = isWork ? "Leave home by" : (i === 0 && state.ui.homeMode === "leave" ? "Leave work" : "Leave work by");
+  const arriveLabel = isWork ? "At work" : "Rutherford";
+  const station = isWork ? "Rutherford" : "Downsview Park";
+  const cd = fmtCountdown(p.leave, n);
+  const summary = `
+      <span class="main">${fmtTime(p.train.departAt).text} train${dayNote}</span>
+      <span class="meta">${leaveLabel} ${fmtTime(p.leave).text} · ${arriveLabel} ${fmtTime(p.arrive).text}</span>
+      ${isWork ? badge(p, true) : ""}
+      <span class="chev" aria-hidden="true">${open ? "▴" : "▾"}</span>`;
+  if (!open) {
+    return `<button class="item" data-toggle="${esc(k)}" aria-expanded="false">${summary}</button>`;
+  }
+  const latestNote = !isWork && i === 0 && state.ui.homeMode === "leave" && p.latestLeave > p.leave
+    ? ` · latest you can leave: <b>${fmtTime(p.latestLeave).text}</b>` : "";
+  const body = `
+      <div class="pair">
+        <div><span class="k">${leaveLabel}</span><span class="big">${timeHTML(p.leave)}</span>
+          ${cd ? `<span class="countdown">${cd === "now" ? "Now" : cd}</span>` : `<span class="countdown muted">${esc(day)}</span>`}</div>
+        <div class="right"><span class="k">${arriveLabel}</span><span class="big">${timeHTML(p.arrive)}</span>
+          ${isWork ? badge(p) : ""}</div>
+      </div>
+      <p class="sub">${fmtTime(p.train.departAt).text} train from ${station}${dayNote} · be on the platform by <b>${fmtTime(p.platform).text}</b>${latestNote}</p>
+      ${stepsHTML(p.steps)}`;
+  if (i === 0) {
+    return `<div class="card trip first"><p class="label">${heading}</p>${body}</div>`;
+  }
+  return `<div class="card trip"><button class="item open" data-toggle="${esc(k)}" aria-expanded="true">${summary}</button>${body}</div>`;
+}
+
+function renderPlans(tab, plans, heading, moreTitle, emptyText, n) {
+  const view = $(`#view-${tab}`);
+  let html = staleWarning(state.tt, n) + modeBar(tab, n);
+  if (!plans.length) {
+    html += `<div class="card">${emptyText}</div>`;
+  } else {
+    html += planCard(tab, plans[0], 0, n, heading);
+    if (plans.length > 1) {
+      html += `<p class="section-title">${moreTitle}</p><div class="stack">${plans.slice(1).map((p, i) => planCard(tab, p, i + 1, n)).join("")}</div>`;
+    }
+  }
+  html += `<p class="note">Times are GO's schedule. Each plan has you on the platform ${state.settings.bufferMinutes} min before the scheduled departure, in case the train leaves early. TTC times are your own estimates (change them in Settings).</p>`;
+  view.innerHTML = html;
+  wireModeBar(tab);
+  wireRows(tab);
 }
 
 // ---------------- To work ----------------
 function renderWork(n) {
-  const { tt, settings } = state;
-  const view = $("#view-work");
-  const next = trainsFrom(tt, n, "southbound").find((t) => t.departAt >= n);
-  const day = commuteDay(tt, n, settings);
-  const arriveBy = fmtTime(new Date(2000, 0, 1, 0, Number(settings.arriveBy.slice(0, 2)) * 60 + Number(settings.arriveBy.slice(3)))).text;
-
-  let html = staleWarning(tt, n);
-
-  if (!next) {
-    view.innerHTML = html + `<div class="card">No upcoming trains in the saved timetable.</div>`;
-    return;
+  const { tt, settings, ui } = state;
+  if (ui.workMode === "leave") {
+    const base = leaveBase("work", n);
+    const plans = morningLeaveAt(tt, base, settings, ROWS);
+    const heading = state.leaveTime.work ? `If you leave home at ${fmtTime(base).text}` : "Next train you can catch";
+    renderPlans("work", plans, heading, "Later trains", "No upcoming trains in the saved timetable.", n);
+  } else {
+    const target = ui.workTarget || settings.arriveBy;
+    const r = morningArriveBy(tt, n, target, settings, ROWS);
+    const day = r ? dayLabel(r.iso, n) : "";
+    renderPlans("work", r ? r.plans : [],
+      `Latest train to be at work by ${esc(textOf(target))}${day && day !== "Today" ? ` · ${esc(day)}` : ""}`,
+      "Earlier trains (more slack)", `No train gets you to work by ${esc(textOf(target))} on an upcoming work day.`, n);
   }
-
-  // Which train's trip to show: one tapped in the list, else the next train.
-  let selected = morningTrip(next, settings);
-  if (state.selectedWork && day) {
-    const pick = day.trips.find((t) => t.train.trip === state.selectedWork && t.train.departAt >= n);
-    if (pick) selected = pick;
-  }
-  const isNext = selected.train.trip === next.trip && selected.train.serviceDate === next.serviceDate;
-  const workDay = isWorkDay(selected.train.serviceDate, settings);
-  const cd = fmtCountdown(selected.train.departAt, n);
-
-  html += `
-    <div class="card hero">
-      <div class="row"><p class="label">${isNext ? "Next train from Rutherford" : "Selected train"}</p>${badge(selected, workDay)}</div>
-      <div class="big">${timeHTML(selected.train.departAt)}</div>
-      <div class="sub">${cd ? `<span class="countdown">Leaves ${cd}</span> · ` : `${esc(dayLabel(selected.train.serviceDate, n))} · `}At work <b>${fmtTime(selected.atWork).text}</b></div>
-    </div>
-    <div class="card">${stepsHTML(selected.steps)}</div>`;
-
-  if (day) {
-    const list = morningList(day);
-    html += `
-      <p class="section-title">${esc(dayLabel(day.iso, n))} morning · in by ${esc(arriveBy)}</p>
-      <div class="card hero">
-        <p class="label">Latest train that gets you in on time</p>
-        <div class="row"><div class="big" style="font-size:44px">${timeHTML(day.latest.train.departAt)}</div><span class="badge ok">${day.latest.minutesSpare} min spare</span></div>
-        <div class="sub">Downsview Park ${fmtTime(day.latest.train.arriveAt).text} · At work <b>${fmtTime(day.latest.atWork).text}</b></div>
-      </div>
-      <div class="list">${list.map((t) => {
-        const past = t.train.departAt < n;
-        const sel = t === selected || (t.train.trip === selected.train.trip && t.train.serviceDate === selected.train.serviceDate);
-        return `<button class="item${sel ? " selected" : ""}${t === day.latest ? " star" : ""}" data-trip="${esc(t.train.trip)}" ${past ? "disabled style=\"opacity:.45\"" : ""}>
-          <span class="main">${fmtTime(t.train.departAt).text}<span class="arrow">→</span>work ${fmtTime(t.atWork).text}</span>
-          <span class="meta">Downsview Park ${fmtTime(t.train.arriveAt).text}</span>
-          ${badge(t, true, true)}
-        </button>`;
-      }).join("")}</div>
-      <p class="note">Tap a train to see its trip. Times are GO's schedule plus your ${settings.officeMinutes}-minute Downsview Park → office estimate.</p>`;
-  }
-  view.innerHTML = html;
-  view.querySelectorAll(".item[data-trip]").forEach((b) => b.addEventListener("click", () => {
-    state.selectedWork = b.dataset.trip;
-    render();
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }));
 }
 
 // ---------------- Home ----------------
 function renderHome(n) {
-  const { tt, settings } = state;
-  const view = $("#view-home");
-  const opts = eveningOptions(tt, n, settings, 8);
-  let html = staleWarning(tt, n);
-  if (!opts.length) {
-    view.innerHTML = html + `<div class="card">No upcoming trains in the saved timetable.</div>`;
-    return;
+  const { tt, settings, ui } = state;
+  if (ui.homeMode === "leave") {
+    const base = leaveBase("home", n);
+    const plans = eveningLeaveAt(tt, base, settings, ROWS);
+    const heading = state.leaveTime.home ? `If you leave work at ${fmtTime(base).text}` : "If you leave work now";
+    renderPlans("home", plans, heading, "Backup and later trains", "No upcoming trains in the saved timetable.", n);
+  } else {
+    const target = ui.homeTarget || settings.homeArriveBy;
+    const r = eveningArriveBy(tt, n, target, settings, ROWS);
+    const day = r ? dayLabel(r.iso, n) : "";
+    renderPlans("home", r ? r.plans : [],
+      `Latest train to reach Rutherford by ${esc(textOf(target))}${day && day !== "Today" ? ` · ${esc(day)}` : ""}`,
+      "Earlier trains (more slack)", `No train reaches Rutherford by ${esc(textOf(target))} in the saved timetable.`, n);
   }
-  let idx = Math.max(0, opts.findIndex((o) => o.train.trip === state.selectedHome));
-  const main = opts[idx];
-  const backup = opts[idx + 1];
-  const cd = fmtCountdown(main.leaveWork, n);
-  const label = dayLabel(main.train.serviceDate, n);
-
-  html += `
-    <div class="card hero">
-      <p class="label">Leave work by${label === "Today" ? "" : ` · ${esc(label)}`}</p>
-      <div class="big">${timeHTML(main.leaveWork)}</div>
-      <div class="sub">${cd ? `<span class="countdown">${cd}</span> · ` : ""}${fmtTime(main.train.departAt).text} train from Downsview Park · Rutherford <b>${fmtTime(main.home).text}</b></div>
-    </div>
-    <div class="card">${stepsHTML(main.steps)}</div>`;
-  if (backup) {
-    html += `
-      <div class="card hero">
-        <p class="label">Backup train</p>
-        <div class="row"><div><div class="big" style="font-size:40px">${timeHTML(backup.train.departAt)}</div>
-        <div class="sub">Leave work by <b>${fmtTime(backup.leaveWork).text}</b> · Rutherford <b>${fmtTime(backup.home).text}</b></div></div></div>
-      </div>`;
-  }
-  html += `<p class="section-title">Later trains from Downsview Park</p>
-    <div class="list">${opts.map((o, i) => `
-      <button class="item${i === idx ? " selected" : ""}" data-trip="${esc(o.train.trip)}">
-        <span class="main">${fmtTime(o.train.departAt).text}<span class="arrow">→</span>Rutherford ${fmtTime(o.home).text}</span>
-        <span class="meta">Leave work by ${fmtTime(o.leaveWork).text}${dayLabel(o.train.serviceDate, n) !== "Today" ? ` · ${esc(dayLabel(o.train.serviceDate, n))}` : ""}</span>
-      </button>`).join("")}</div>
-    <p class="note">Tap a train to plan around it. "Leave work by" is the train time minus your ${settings.officeMinutes}-minute office → Downsview Park estimate.</p>`;
-  view.innerHTML = html;
-  view.querySelectorAll(".item[data-trip]").forEach((b) => b.addEventListener("click", () => {
-    state.selectedHome = b.dataset.trip;
-    render();
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }));
 }
 
 // ---------------- Settings ----------------
+const FIELDS = [
+  ["General", [
+    ["arriveBy", "time", "Be at work by", "Used for On time / Late and as the morning Arrive by time"],
+    ["homeArriveBy", "time", "Home at Rutherford by", "Default evening Arrive by time"],
+    ["bufferMinutes", "number", "Safety buffer", "Minutes early to be on the GO platform, in case the train leaves early"],
+  ]],
+  ["Morning", [
+    ["homeToTrain", "number", "Home → Rutherford platform", "Minutes to drive, park and get to the platform"],
+    ["officeMinutes", "number", "Downsview Park → office", "Minutes for Line 1, the St George transfer, Line 2 and the walk"],
+  ]],
+  ["Evening", [
+    ["eveToStGeorge", "number", "Office → Line 1 at St George", "Minutes to walk out, ride Line 2 west and transfer"],
+    ["eveLine1", "number", "Line 1 to Downsview Park", "Minutes on Line 1 north"],
+    ["eveBoard", "number", "Stairs to the GO platform", "Minutes at Downsview Park"],
+  ]],
+];
+
 function renderSettings() {
   const { tt, settings } = state;
   const view = $("#view-settings");
   if (view.dataset.ready) return; // don't wipe inputs while typing
   view.dataset.ready = "1";
   const gen = tt ? new Date(tt.generatedAt).toLocaleString("en-CA", { dateStyle: "medium", timeStyle: "short" }) : "–";
-  view.innerHTML = `
-    <div class="card">
-      <div class="field"><label for="arriveBy">Be at work by<small>Used for On time / Late</small></label>
-        <input id="arriveBy" type="time" value="${esc(settings.arriveBy)}"></div>
-      <div class="field"><label for="officeMinutes">Downsview Park ↔ office<small>Minutes each way: Line 1, St George transfer, Line 2 and walking</small></label>
-        <input id="officeMinutes" type="number" min="5" max="120" inputmode="numeric" value="${esc(settings.officeMinutes)}"></div>
-      <div class="field"><span></span><button class="btn" id="reset">Reset to defaults</button></div>
-    </div>
+  view.innerHTML = FIELDS.map(([group, fields]) => `
+    <p class="section-title">${group}</p>
+    <div class="card">${fields.map(([k, type, label, help]) => `
+      <div class="field"><label for="s-${k}">${label}<small>${help}</small></label>
+        ${type === "time"
+          ? `<input id="s-${k}" data-key="${k}" type="time" value="${esc(settings[k])}">`
+          : `<span class="num"><input id="s-${k}" data-key="${k}" type="number" min="0" max="120" inputmode="numeric" value="${esc(settings[k])}"> min</span>`}
+      </div>`).join("")}
+    </div>`).join("") + `
+    <p class="note">Evening total: <b id="eve-total">${eveningMinutes(settings)}</b> min from the office door to the GO platform.</p>
+    <div class="row" style="justify-content:flex-end"><button class="btn" id="reset">Reset to defaults</button></div>
     <p class="section-title">Timetable</p>
     <div class="card">
       <p style="margin:0 0 6px">GO Transit Barrie line, Rutherford ↔ Downsview Park. Scheduled times only (no live delays).</p>
       <p class="note" style="margin:0">Updated ${esc(gen)} · covers ${esc(tt?.firstDate || "–")} to ${esc(tt?.lastDate || "–")}. The timetable refreshes automatically every day and is saved on your phone for offline use.</p>
     </div>
-    <p class="note">${esc(tt?.attribution || "")} This app is not affiliated with or endorsed by Metrolinx or the TTC. TTC times are fixed estimates.</p>`;
-  const onChange = () => {
-    const ab = $("#arriveBy").value;
-    const om = parseInt($("#officeMinutes").value, 10);
-    if (/^\d{2}:\d{2}$/.test(ab)) state.settings.arriveBy = ab;
-    if (om >= 1 && om <= 180) state.settings.officeMinutes = om;
-    saveSettings();
-  };
-  $("#arriveBy").addEventListener("change", onChange);
-  $("#officeMinutes").addEventListener("input", onChange);
+    <p class="note">${esc(tt?.attribution || "")} This app is not affiliated with or endorsed by Metrolinx or the TTC. TTC times are estimates.</p>`;
+  view.querySelectorAll("input[data-key]").forEach((inp) => inp.addEventListener("change", () => {
+    const k = inp.dataset.key;
+    if (inp.type === "time") { if (/^\d{2}:\d{2}$/.test(inp.value)) state.settings[k] = inp.value; }
+    else { const v = parseInt(inp.value, 10); if (v >= 0 && v <= 180) state.settings[k] = v; }
+    save();
+    $("#eve-total").textContent = eveningMinutes(state.settings);
+  }));
   $("#reset").addEventListener("click", () => {
     state.settings = { ...DEFAULTS };
-    saveSettings();
+    state.ui.workTarget = state.ui.homeTarget = null;
+    save();
     delete view.dataset.ready;
     renderSettings();
   });
@@ -229,6 +292,9 @@ function render() {
     $(`#view-${state.view}`).innerHTML = `<div class="card">Couldn't load the timetable. Connect to the internet once and reopen the app.</div>`;
     return;
   }
+  // Don't redraw a tab while its time picker is being used.
+  const active = document.activeElement;
+  if (active && active.type === "time" && active.closest(`#view-${state.view}`)) return;
   if (state.view === "work") renderWork(n);
   else if (state.view === "home") renderHome(n);
   else renderSettings();
@@ -251,6 +317,8 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) rend
 setInterval(render, 20000);
 
 (async () => {
+  const q = new URLSearchParams(location.search);
+  if (q.get("mode")) state.ui.workMode = state.ui.homeMode = q.get("mode"); // for testing
   state.view = pickDefaultView();
   state.tt = await loadTimetable();
   render();

@@ -10,6 +10,7 @@ Downsview Park GO**, plus TTC Line 1 / Line 2 to and from 2 Bloor St W.
     the full step-by-step trip and your arrival time. The following 4 trains are collapsed below; tap to open.
   - *Arrive by* (8:50 at work, or a time at Rutherford): the latest train that gets you there,
     then earlier options.
+- A **day picker** at the top (arrows or tap for a calendar) shows one day at a time.
 - Morning trains are marked **On time / Late for work**.
 - Every plan puts you on the GO platform a few minutes (default 2) **before** the scheduled
   departure, in case the train leaves early.

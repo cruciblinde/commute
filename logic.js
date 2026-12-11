@@ -131,27 +131,23 @@ export function morningTrip(train, settings) {
   };
 }
 
-// "Leave at": trains you can catch if you leave home at `from` or later.
-export function morningLeaveAt(tt, from, settings, count = 5) {
-  return trainsFrom(tt, from, "southbound")
+// "Leave at": trains on service day `iso` you can catch leaving home at `from` or later.
+export function morningLeaveAt(tt, iso, from, settings, count = 5) {
+  return trainsOn(tt, iso, "southbound")
     .map((t) => morningTrip(t, settings))
-    .filter((p) => p.leave >= from)
+    .filter((p) => !from || p.leave >= from)
     .slice(0, count);
 }
 
-// "Arrive by": on the next work day where `target` is still ahead, the trains that get you
-// to work by `target`, latest (best) first.
-export function morningArriveBy(tt, now, target, settings, count = 5, horizonDays = 14) {
-  for (let i = 0; i <= horizonDays; i++) {
-    const iso = isoDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + i));
-    if (!isWorkDay(iso, settings) || !tt.days[iso]) continue;
-    const deadline = at(iso, target);
-    const plans = trainsOn(tt, iso, "southbound")
-      .map((t) => morningTrip(t, settings))
-      .filter((p) => p.atWork <= deadline && p.leave >= now);
-    if (plans.length) return { iso, deadline, plans: plans.reverse().slice(0, count) };
-  }
-  return null;
+// "Arrive by": trains on day `iso` that get you to work by `target` and that you can still
+// leave for (after `now`), latest (best) first.
+export function morningArriveBy(tt, iso, now, target, settings, count = 5) {
+  const deadline = at(iso, target);
+  return trainsOn(tt, iso, "southbound")
+    .map((t) => morningTrip(t, settings))
+    .filter((p) => p.atWork <= deadline && p.leave >= now)
+    .reverse()
+    .slice(0, count);
 }
 
 // ---------- Home ----------
@@ -189,28 +185,34 @@ export function eveningTrip(train, settings, leaveAt = null) {
   };
 }
 
-// "Leave at": trains you can still catch leaving the office at `from`. The first is timed
-// from `from` (with any wait shown); later ones from their latest leave time.
-export function eveningLeaveAt(tt, from, settings, count = 5) {
-  const plans = trainsFrom(tt, from, "northbound")
+// "Leave at": trains on service day `iso` you can still catch leaving the office at `from`.
+// `from` = null means the whole day. The first is timed from `from` (with any wait shown); later ones from their latest leave time.
+export function eveningLeaveAt(tt, iso, from, settings, count = 5) {
+  const plans = trainsOn(tt, iso, "northbound")
     .map((t) => eveningTrip(t, settings))
-    .filter((p) => p.latestLeave >= from)
+    .filter((p) => !from || p.latestLeave >= from)
     .slice(0, count);
-  if (plans.length) plans[0] = eveningTrip(plans[0].train, settings, from);
+  if (plans.length && from) plans[0] = eveningTrip(plans[0].train, settings, from);
   return plans;
 }
 
-// "Arrive by": trains that get you to Rutherford by `target` (next day where it's still ahead),
-// latest (best) first.
-export function eveningArriveBy(tt, now, target, settings, count = 5, horizonDays = 14) {
-  for (let i = 0; i <= horizonDays; i++) {
-    const iso = isoDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + i));
-    if (!tt.days[iso]) continue;
-    const deadline = at(iso, target);
-    const plans = trainsOn(tt, iso, "northbound")
-      .map((t) => eveningTrip(t, settings))
-      .filter((p) => p.home <= deadline && p.latestLeave >= now);
-    if (plans.length) return { iso, deadline, plans: plans.reverse().slice(0, count) };
+// "Arrive by": trains on day `iso` that reach Rutherford by `target`, latest (best) first.
+export function eveningArriveBy(tt, iso, now, target, settings, count = 5) {
+  const deadline = at(iso, target);
+  return trainsOn(tt, iso, "northbound")
+    .map((t) => eveningTrip(t, settings))
+    .filter((p) => p.home <= deadline && p.latestLeave >= now)
+    .reverse()
+    .slice(0, count);
+}
+
+// Next / previous date in the timetable that has trains.
+export function shiftDay(tt, iso, step) {
+  const d = dateFromIso(iso);
+  for (let i = 1; i <= 31; i++) {
+    const next = isoDate(new Date(d.getFullYear(), d.getMonth(), d.getDate() + step * i));
+    if (tt.days[next]) return next;
+    if (next < tt.firstDate || next > tt.lastDate) return null;
   }
   return null;
 }

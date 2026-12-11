@@ -1,6 +1,6 @@
 import {
   DEFAULTS, morningLeaveAt, morningArriveBy, eveningLeaveAt, eveningArriveBy, eveningMinutes,
-  fmtTime, fmtCountdown, dayLabel, isoDate, isWorkDay,
+  fmtTime, fmtCountdown, dayLabel, isoDate, isWorkDay, shiftDay, timeOn,
 } from "./logic.js";
 
 const SETTINGS_KEY = "commute.settings.v1";
@@ -11,6 +11,7 @@ const ROWS = 5; // the next train, plus 4 more collapsed below it
 const state = {
   tt: null,
   view: "work",
+  day: null, // selected date (YYYY-MM-DD); null = today
   settings: load(SETTINGS_KEY, DEFAULTS),
   ui: load(UI_KEY, { workMode: "leave", homeMode: "leave", workTarget: null, homeTarget: null }),
   leaveTime: { work: null, home: null }, // null = now (not saved, resets when the app reopens)
@@ -74,10 +75,50 @@ function badge(p, short = false) {
 }
 
 // ---------- shared pieces ----------
+const today = (n) => isoDate(n);
+const selDay = (n) => state.day || today(n);
+
+function dayBar(n) {
+  const iso = selDay(n);
+  const isToday = iso === today(n);
+  const [y, m, d] = iso.split("-").map(Number);
+  const pretty = new Date(y, m - 1, d).toLocaleDateString("en-CA", { weekday: "short", month: "short", day: "numeric" });
+  const prev = shiftDay(state.tt, iso, -1);
+  const next = shiftDay(state.tt, iso, 1);
+  const min = state.tt.firstDate < today(n) ? today(n) : state.tt.firstDate;
+  return `
+    <div class="daybar">
+      <button class="arrow" data-shift="${prev && prev >= today(n) ? prev : ""}" aria-label="Previous day" ${prev && prev >= today(n) ? "" : "disabled"}>‹</button>
+      <label class="daypick">
+        <span class="dl">${isToday ? "Today" : esc(dayLabel(iso, n).split(",")[0])}</span>
+        <span class="dd">${esc(/^(Today|Tomorrow)$/.test(isToday ? "Today" : dayLabel(iso, n)) ? pretty : pretty.replace(/^\w+,\s*/, ""))} · change date</span>
+        <input type="date" id="daypick" value="${iso}" min="${min}" max="${esc(state.tt.lastDate)}" aria-label="Pick a day">
+      </label>
+      <button class="arrow" data-shift="${next || ""}" aria-label="Next day" ${next ? "" : "disabled"}>›</button>
+    </div>
+    ${isToday ? "" : `<button class="chip today-chip" data-goto="">Back to today</button>`}`;
+}
+
+function setDay(iso, n) {
+  state.day = !iso || iso === today(n) ? null : iso;
+  state.leaveTime.work = state.leaveTime.home = null;
+  state.open.work.clear(); state.open.home.clear();
+  render();
+}
+
+function wireDayBar(tab, n) {
+  const view = $(`#view-${tab}`);
+  view.querySelectorAll("[data-shift]").forEach((b) => b.addEventListener("click", () => b.dataset.shift && setDay(b.dataset.shift, n)));
+  view.querySelectorAll("[data-goto]").forEach((b) => b.addEventListener("click", () => setDay(b.dataset.goto, n)));
+  const dp = view.querySelector("#daypick");
+  dp.addEventListener("change", () => { if (/^\d{4}-\d{2}-\d{2}$/.test(dp.value)) { dp.blur(); setDay(dp.value, n); } });
+}
+
 function modeBar(tab, n) {
   const mode = state.ui[`${tab}Mode`];
   const live = state.leaveTime[tab] === null;
-  const leaveVal = live ? hhmm(n) : state.leaveTime[tab];
+  const isToday = selDay(n) === today(n);
+  const leaveVal = live ? (isToday ? hhmm(n) : "") : state.leaveTime[tab];
   const target = state.ui[`${tab}Target`] || (tab === "work" ? state.settings.arriveBy : state.settings.homeArriveBy);
   const where = tab === "work" ? "home" : "work";
   const dest = tab === "work" ? "At work by" : "At Rutherford by";
@@ -91,7 +132,7 @@ function modeBar(tab, n) {
         ${mode === "leave"
           ? `<label for="${tab}-time">Leaving ${where}</label>
              <input id="${tab}-time" type="time" value="${leaveVal}">
-             <button class="chip${live ? " on" : ""}" data-now>Now</button>`
+             <button class="chip${live ? " on" : ""}" data-now>${isToday ? "Now" : "All day"}</button>`
           : `<label for="${tab}-time">${dest}</label>
              <input id="${tab}-time" type="time" value="${esc(target)}">`}
       </div>
@@ -128,9 +169,9 @@ function wireRows(tab) {
 // Base time for "Leave at": now, or today at the chosen time.
 function leaveBase(tab, n) {
   const v = state.leaveTime[tab];
-  if (!v) return n;
-  const [h, m] = v.split(":").map(Number);
-  return new Date(n.getFullYear(), n.getMonth(), n.getDate(), h, m);
+  const iso = selDay(n);
+  if (v) return timeOn(iso, v);
+  return iso === today(n) ? n : null; // null = the whole day
 }
 
 // One plan card. The first is always open; the rest are one-line rows you can open.
@@ -138,12 +179,12 @@ function planCard(tab, p, i, n, heading) {
   const isWork = tab === "work";
   const k = keyOf(p);
   const open = i === 0 || state.open[tab].has(k);
-  const day = dayLabel(p.train.serviceDate, n);
-  const dayNote = day === "Today" ? "" : ` · ${esc(day)}`;
+  const isToday = p.train.serviceDate === today(n);
+  const dayNote = "";
   const leaveLabel = isWork ? "Leave home by" : (i === 0 && state.ui.homeMode === "leave" ? "Leave work" : "Leave work by");
   const arriveLabel = isWork ? "At work" : "Rutherford";
   const station = isWork ? "Rutherford" : "Downsview Park";
-  const cd = fmtCountdown(p.leave, n);
+  const cd = isToday ? fmtCountdown(p.leave, n) : null;
   const summary = `
       <span class="main">${fmtTime(p.train.departAt).text} train${dayNote}</span>
       <span class="meta">${leaveLabel} ${fmtTime(p.leave).text} · ${arriveLabel} ${fmtTime(p.arrive).text}</span>
@@ -157,7 +198,7 @@ function planCard(tab, p, i, n, heading) {
   const body = `
       <div class="pair">
         <div><span class="k">${leaveLabel}</span><span class="big">${timeHTML(p.leave)}</span>
-          ${cd ? `<span class="countdown">${cd === "now" ? "Now" : cd}</span>` : `<span class="countdown muted">${esc(day)}</span>`}</div>
+          ${cd ? `<span class="countdown">${cd === "now" ? "Now" : cd}</span>` : ""}</div>
         <div class="right"><span class="k">${arriveLabel}</span><span class="big">${timeHTML(p.arrive)}</span>
           ${isWork ? badge(p) : ""}</div>
       </div>
@@ -171,9 +212,11 @@ function planCard(tab, p, i, n, heading) {
 
 function renderPlans(tab, plans, heading, moreTitle, emptyText, n) {
   const view = $(`#view-${tab}`);
-  let html = staleWarning(state.tt, n) + modeBar(tab, n);
+  let html = staleWarning(state.tt, n) + dayBar(n) + modeBar(tab, n);
   if (!plans.length) {
-    html += `<div class="card">${emptyText}</div>`;
+    const next = shiftDay(state.tt, selDay(n), 1);
+    html += `<div class="card empty"><p>${emptyText}</p>${next
+      ? `<button class="btn primary" data-goto="${next}">See ${esc(dayLabel(next, n))} →</button>` : ""}</div>`;
   } else {
     html += planCard(tab, plans[0], 0, n, heading);
     if (plans.length > 1) {
@@ -182,6 +225,7 @@ function renderPlans(tab, plans, heading, moreTitle, emptyText, n) {
   }
   html += `<p class="note">Times are GO's schedule. Each plan has you on the platform ${state.settings.bufferMinutes} min before the scheduled departure, in case the train leaves early. TTC times are your own estimates (change them in Settings).</p>`;
   view.innerHTML = html;
+  wireDayBar(tab, n);
   wireModeBar(tab);
   wireRows(tab);
 }
@@ -189,36 +233,40 @@ function renderPlans(tab, plans, heading, moreTitle, emptyText, n) {
 // ---------------- To work ----------------
 function renderWork(n) {
   const { tt, settings, ui } = state;
+  const iso = selDay(n), isToday = iso === today(n);
   if (ui.workMode === "leave") {
     const base = leaveBase("work", n);
-    const plans = morningLeaveAt(tt, base, settings, ROWS);
-    const heading = state.leaveTime.work ? `If you leave home at ${fmtTime(base).text}` : "Next train you can catch";
-    renderPlans("work", plans, heading, "Later trains", "No upcoming trains in the saved timetable.", n);
+    const plans = morningLeaveAt(tt, iso, base, settings, ROWS);
+    const heading = state.leaveTime.work ? `If you leave home at ${fmtTime(base).text}`
+      : isToday ? "Next train you can catch" : "First train of the day";
+    renderPlans("work", plans, heading, "Later trains",
+      isToday ? "No more trains from Rutherford today." : "No trains from Rutherford on this day.", n);
   } else {
     const target = ui.workTarget || settings.arriveBy;
-    const r = morningArriveBy(tt, n, target, settings, ROWS);
-    const day = r ? dayLabel(r.iso, n) : "";
-    renderPlans("work", r ? r.plans : [],
-      `Latest train to be at work by ${esc(textOf(target))}${day && day !== "Today" ? ` · ${esc(day)}` : ""}`,
-      "Earlier trains (more slack)", `No train gets you to work by ${esc(textOf(target))} on an upcoming work day.`, n);
+    renderPlans("work", morningArriveBy(tt, iso, n, target, settings, ROWS),
+      `Latest train to be at work by ${esc(textOf(target))}`, "Earlier trains (more slack)",
+      isToday ? `No train left today gets you to work by ${esc(textOf(target))}.`
+        : `No train gets you to work by ${esc(textOf(target))} on this day.`, n);
   }
 }
 
 // ---------------- Home ----------------
 function renderHome(n) {
   const { tt, settings, ui } = state;
+  const iso = selDay(n), isToday = iso === today(n);
   if (ui.homeMode === "leave") {
     const base = leaveBase("home", n);
-    const plans = eveningLeaveAt(tt, base, settings, ROWS);
-    const heading = state.leaveTime.home ? `If you leave work at ${fmtTime(base).text}` : "If you leave work now";
-    renderPlans("home", plans, heading, "Backup and later trains", "No upcoming trains in the saved timetable.", n);
+    const plans = eveningLeaveAt(tt, iso, base, settings, ROWS);
+    const heading = state.leaveTime.home ? `If you leave work at ${fmtTime(base).text}`
+      : isToday ? "If you leave work now" : "First train of the day";
+    renderPlans("home", plans, heading, isToday ? "Backup and later trains" : "Later trains",
+      isToday ? "No more trains to Rutherford you can catch today." : "No trains to Rutherford on this day.", n);
   } else {
     const target = ui.homeTarget || settings.homeArriveBy;
-    const r = eveningArriveBy(tt, n, target, settings, ROWS);
-    const day = r ? dayLabel(r.iso, n) : "";
-    renderPlans("home", r ? r.plans : [],
-      `Latest train to reach Rutherford by ${esc(textOf(target))}${day && day !== "Today" ? ` · ${esc(day)}` : ""}`,
-      "Earlier trains (more slack)", `No train reaches Rutherford by ${esc(textOf(target))} in the saved timetable.`, n);
+    renderPlans("home", eveningArriveBy(tt, iso, n, target, settings, ROWS),
+      `Latest train to reach Rutherford by ${esc(textOf(target))}`, "Earlier trains (more slack)",
+      isToday ? `No train left today reaches Rutherford by ${esc(textOf(target))}.`
+        : `No train reaches Rutherford by ${esc(textOf(target))} on this day.`, n);
   }
 }
 
@@ -284,6 +332,7 @@ const TITLES = { work: "To work", home: "Home", settings: "Settings" };
 
 function render() {
   const n = now();
+  if (state.day && state.day <= isoDate(n)) state.day = null; // a past day selected overnight -> today
   $("#clock").textContent = fmtTime(n).text;
   $("#title").textContent = TITLES[state.view];
   for (const v of Object.keys(TITLES)) $(`#view-${v}`).hidden = v !== state.view;
@@ -294,7 +343,7 @@ function render() {
   }
   // Don't redraw a tab while its time picker is being used.
   const active = document.activeElement;
-  if (active && active.type === "time" && active.closest(`#view-${state.view}`)) return;
+  if (active && (active.type === "time" || active.type === "date") && active.closest(`#view-${state.view}`)) return;
   if (state.view === "work") renderWork(n);
   else if (state.view === "home") renderHome(n);
   else renderSettings();

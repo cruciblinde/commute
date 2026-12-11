@@ -2,6 +2,7 @@ import {
   DEFAULTS, morningLeaveAt, morningArriveBy, eveningLeaveAt, eveningArriveBy, eveningMinutes,
   fmtTime, fmtCountdown, dayLabel, isoDate, isWorkDay, shiftDay, timeOn,
 } from "./logic.js";
+import { liveEnabled, fetchLive, applyLive, liveText } from "./live.js";
 
 const SETTINGS_KEY = "commute.settings.v1";
 const UI_KEY = "commute.ui.v1";
@@ -16,7 +17,21 @@ const state = {
   ui: load(UI_KEY, { workMode: "leave", homeMode: "leave", workTarget: null, homeTarget: null }),
   leaveTime: { work: null, home: null }, // null = now (not saved, resets when the app reopens)
   open: { work: new Set(), home: new Set() }, // collapsed rows the user opened
+  live: {}, // stop code -> { data, at, error, loading }
 };
+
+const LIVE_EVERY_MS = 30000;
+// Fetch live times for a stop if live is switched on and the data is older than 30 s.
+function refreshLive(stop) {
+  if (!liveEnabled(state.settings) || !navigator.onLine) return;
+  const cur = state.live[stop] || {};
+  if (cur.loading || (cur.at && Date.now() - cur.at < LIVE_EVERY_MS)) return;
+  state.live[stop] = { ...cur, loading: true };
+  fetchLive(state.settings, stop)
+    .then((data) => { state.live[stop] = { data, at: Date.now() }; })
+    .catch((e) => { state.live[stop] = { ...cur, error: String(e.message || e), at: Date.now() }; })
+    .finally(() => render());
+}
 
 function load(key, defaults) {
   try { return { ...defaults, ...JSON.parse(localStorage.getItem(key) || "{}") }; }
@@ -185,8 +200,11 @@ function planCard(tab, p, i, n, heading) {
   const arriveLabel = isWork ? "At work" : "Rutherford";
   const station = isWork ? "Rutherford" : "Downsview Park";
   const cd = isToday ? fmtCountdown(p.leave, n) : null;
+  const lt = liveText(p.live);
+  const liveCls = p.live ? (p.live.cancelled || p.live.delayMin >= 1 ? "late" : "ok") : "";
+  const liveHTML = lt ? `<span class="live ${liveCls}">${esc(lt)}</span>` : "";
   const summary = `
-      <span class="main">${fmtTime(p.train.departAt).text} train${dayNote}</span>
+      <span class="main">${fmtTime(p.train.departAt).text} train${dayNote}${liveHTML}</span>
       <span class="meta">${leaveLabel} ${fmtTime(p.leave).text} · ${arriveLabel} ${fmtTime(p.arrive).text}</span>
       ${isWork ? badge(p, true) : ""}
       <span class="chev" aria-hidden="true">${open ? "▴" : "▾"}</span>`;
@@ -202,6 +220,7 @@ function planCard(tab, p, i, n, heading) {
         <div class="right"><span class="k">${arriveLabel}</span><span class="big">${timeHTML(p.arrive)}</span>
           ${isWork ? badge(p) : ""}</div>
       </div>
+      ${lt ? `<p class="liveline ${liveCls}">${esc(lt)}</p>` : ""}
       <p class="sub">${fmtTime(p.train.departAt).text} train from ${station}${dayNote} · be on the platform by <b>${fmtTime(p.platform).text}</b>${latestNote}</p>
       ${stepsHTML(p.steps)}`;
   if (i === 0) {
@@ -212,6 +231,15 @@ function planCard(tab, p, i, n, heading) {
 
 function renderPlans(tab, plans, heading, moreTitle, emptyText, n) {
   const view = $(`#view-${tab}`);
+  const stop = tab === "work" ? "RU" : "DW";
+  let liveNote = "";
+  if (liveEnabled(state.settings) && selDay(n) === today(n)) {
+    refreshLive(stop);
+    const L = state.live[stop] || {};
+    plans = applyLive(plans, L.data);
+    liveNote = L.error ? `Live times unavailable (${esc(L.error)}). Showing the schedule.`
+      : L.data ? `Live times updated ${fmtTime(new Date(L.data.fetchedAt)).text}.` : "Loading live times…";
+  }
   let html = staleWarning(state.tt, n) + dayBar(n) + modeBar(tab, n);
   if (!plans.length) {
     const next = shiftDay(state.tt, selDay(n), 1);
@@ -223,6 +251,7 @@ function renderPlans(tab, plans, heading, moreTitle, emptyText, n) {
       html += `<p class="section-title">${moreTitle}</p><div class="stack">${plans.slice(1).map((p, i) => planCard(tab, p, i + 1, n)).join("")}</div>`;
     }
   }
+  if (liveNote) html += `<p class="note">${liveNote}</p>`;
   html += `<p class="note">Times are GO's schedule. Each plan has you on the platform ${state.settings.bufferMinutes} min before the scheduled departure, in case the train leaves early. TTC times are your own estimates (change them in Settings).</p>`;
   view.innerHTML = html;
   wireDayBar(tab, n);
@@ -303,6 +332,15 @@ function renderSettings() {
           : `<span class="num"><input id="s-${k}" data-key="${k}" type="number" min="0" max="120" inputmode="numeric" value="${esc(settings[k])}"> min</span>`}
       </div>`).join("")}
     </div>`).join("") + `
+    <p class="section-title">Live times (optional)</p>
+    <div class="card">
+      <div class="field"><label for="s-liveOn">Use live times<small>Needs your own Metrolinx key and relay. Off = schedule only.</small></label>
+        <input id="s-liveOn" data-key="liveOn" type="checkbox" ${settings.liveOn ? "checked" : ""}></div>
+      <div class="field"><label for="s-liveUrl">Relay address</label>
+        <input id="s-liveUrl" data-key="liveUrl" type="url" placeholder="https://…workers.dev" value="${esc(settings.liveUrl)}" style="width:190px"></div>
+      <div class="field"><label for="s-liveCode">Access code</label>
+        <input id="s-liveCode" data-key="liveCode" type="password" value="${esc(settings.liveCode)}" style="width:190px"></div>
+    </div>
     <p class="note">Evening total: <b id="eve-total">${eveningMinutes(settings)}</b> min from the office door to the GO platform.</p>
     <div class="row" style="justify-content:flex-end"><button class="btn" id="reset">Reset to defaults</button></div>
     <p class="section-title">Timetable</p>
@@ -313,8 +351,11 @@ function renderSettings() {
     <p class="note">${esc(tt?.attribution || "")} This app is not affiliated with or endorsed by Metrolinx or the TTC. TTC times are estimates.</p>`;
   view.querySelectorAll("input[data-key]").forEach((inp) => inp.addEventListener("change", () => {
     const k = inp.dataset.key;
-    if (inp.type === "time") { if (/^\d{2}:\d{2}$/.test(inp.value)) state.settings[k] = inp.value; }
+    if (inp.type === "checkbox") state.settings[k] = inp.checked;
+    else if (inp.type === "url" || inp.type === "password") state.settings[k] = inp.value.trim();
+    else if (inp.type === "time") { if (/^\d{2}:\d{2}$/.test(inp.value)) state.settings[k] = inp.value; }
     else { const v = parseInt(inp.value, 10); if (v >= 0 && v <= 180) state.settings[k] = v; }
+    state.live = {};
     save();
     $("#eve-total").textContent = eveningMinutes(state.settings);
   }));

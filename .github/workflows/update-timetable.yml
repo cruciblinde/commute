@@ -37,7 +37,7 @@ jobs:
           node-version: "22"
 
       - name: Run app logic tests
-        run: TZ=America/Toronto node --test tests/logic.test.mjs
+        run: TZ=America/Toronto node --test tests/logic.test.mjs tests/live.test.mjs
 
       - name: Download GO Transit GTFS
         run: |

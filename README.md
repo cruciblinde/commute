@@ -17,7 +17,7 @@ Downsview Park GO**, plus TTC Line 1 / Line 2 to and from 2 Bloor St W.
 - **Settings**: every timing (home → platform 20, Downsview Park → office 32, office → Line 1 at
   St George 10, Line 1 30, stairs 3, buffer 2, arrive-by times). Saved on the phone only.
 
-Scheduled times only: there is no live data and no API key. The TTC part is a fixed estimate.
+Scheduled times by default: no API key needed. Optional live delays for your own copy are prepared in [worker/](worker/README.md) (off by default). The TTC part is a fixed estimate.
 
 ## Add it to an iPhone home screen
 
@@ -31,13 +31,14 @@ Scheduled times only: there is no live data and no API key. The TTC part is a fi
 |---|---|
 | `index.html`, `style.css`, `app.js` | The app (plain HTML/CSS/JS, no build step). |
 | `logic.js` | Trip maths (no UI), shared with the tests. |
+| `live.js`, `worker/` | Optional live times via a private relay that holds the Metrolinx key (off by default). |
 | `sw.js` | Service worker: offline support. Bump `VERSION` when app files change. |
 | `timetable.json` | Barrie line trains, Rutherford ↔ Downsview Park. Format: [docs/TIMETABLE_FORMAT.md](docs/TIMETABLE_FORMAT.md). |
 | `scripts/build_timetable.py` | Turns GO's GTFS zip into `timetable.json` (Python standard library only). |
 | `.github/workflows/update-timetable.yml` | Runs daily: downloads GO's GTFS, runs the tests, rebuilds and commits `timetable.json` if it changed. |
 | `.github/workflows/inspect.yml` | Manual diagnostics: prints what GO's feed says for given dates. |
 
-Tests: `python3 -m unittest discover -s tests` and `TZ=America/Toronto node --test tests/logic.test.mjs`.
+Tests: `python3 -m unittest discover -s tests` and `TZ=America/Toronto node --test tests/logic.test.mjs tests/live.test.mjs`.
 
 ## Data
 

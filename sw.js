@@ -1,12 +1,13 @@
 // Service worker: makes the app open instantly and work offline (e.g. on the subway).
 // Bump VERSION whenever app files change so phones pick up the new version.
-const VERSION = "commute-v4";
+const VERSION = "commute-v5";
 const SHELL = [
   "./",
   "index.html",
   "style.css",
   "app.js",
   "logic.js",
+  "live.js",
   "manifest.webmanifest",
   "timetable.json",
   "icons/icon-192.png",

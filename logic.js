@@ -13,6 +13,10 @@ export const DEFAULTS = {
   eveLine1: 30,           // Line 1 north, St George -> Downsview Park
   eveBoard: 3,            // Downsview Park: stairs up to the GO platform
   workDays: [1, 2, 3, 4, 5], // Mon..Fri (0 = Sunday)
+  // live times (optional; needs your own relay, see worker/README.md)
+  liveOn: false,
+  liveUrl: "",
+  liveCode: "",
 };
 
 // Split the Downsview Park <-> office total into the legs of the trip.

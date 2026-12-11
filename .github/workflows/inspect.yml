@@ -1,0 +1,14 @@
+name: Inspect GTFS (diagnostics)
+on:
+  workflow_dispatch:
+    inputs:
+      dates:
+        description: "Dates to inspect (space separated, YYYY-MM-DD)"
+        default: "2026-12-12 2026-12-14"
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: curl --fail -L -A "Mozilla/5.0" -o /tmp/g.zip "https://assets.metrolinx.com/raw/upload/Documents/Metrolinx/Open%20Data/GO-GTFS.zip"
+      - run: python3 scripts/inspect_gtfs.py /tmp/g.zip ${{ github.event.inputs.dates }}

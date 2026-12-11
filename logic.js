@@ -3,7 +3,11 @@
 
 export const DEFAULTS = {
   arriveBy: "08:50",      // be at work by
-  officeMinutes: 32,      // Downsview Park <-> office door (TTC + transfer + walking), each way
+  officeMinutes: 32,      // morning: Downsview Park -> office door (TTC + transfer + walking)
+  // evening, leaving the office:
+  eveToStGeorge: 10,      // office door -> on Line 1 at St George (walk, Line 2 west, transfer)
+  eveLine1: 30,           // Line 1 north, St George -> Downsview Park
+  eveBoard: 3,            // Downsview Park: stairs up and onto the GO train
   workDays: [1, 2, 3, 4, 5], // Mon..Fri (0 = Sunday)
 };
 
@@ -133,34 +137,50 @@ export function morningList(day) {
 }
 
 // ---------- Home ----------
-export function eveningTrip(train, settings) {
-  const legs = legMinutes(settings.officeMinutes);
-  const leaveWork = addMinutes(train.departAt, -settings.officeMinutes);
-  const onLine2 = addMinutes(leaveWork, legs.walkToWork);
-  const atStGeorge = addMinutes(onLine2, legs.line2);
-  const onLine1 = addMinutes(atStGeorge, legs.transfer);
-  const atDownsview = addMinutes(onLine1, legs.line1);
+export function eveningMinutes(settings) {
+  return Number(settings.eveToStGeorge) + Number(settings.eveLine1) + Number(settings.eveBoard);
+}
+
+// The trip home for one train. `leaveAt` is when you walk out of the office; by default the
+// latest time that still catches the train. Any spare time is spent waiting at Downsview Park.
+export function eveningTrip(train, settings, leaveAt = null) {
+  const total = eveningMinutes(settings);
+  const latestLeave = addMinutes(train.departAt, -total);
+  const leave = leaveAt || latestLeave;
+  const onLine1 = addMinutes(leave, Number(settings.eveToStGeorge));
+  const atDownsview = addMinutes(onLine1, Number(settings.eveLine1));
+  const onPlatform = addMinutes(atDownsview, Number(settings.eveBoard));
+  const wait = Math.round((train.departAt - onPlatform) / 60000);
   return {
     train,
-    leaveWork,
+    leaveWork: latestLeave,   // latest time you can leave and still make it
+    leave,                    // when this plan has you leaving
     home: train.arriveAt,
+    spare: wait,
     steps: [
-      { kind: "work", time: leaveWork, title: "Leave work", detail: "Walk to Bloor–Yonge" },
-      { kind: "line2", time: onLine2, title: "Line 2 west to St George", detail: "1 stop" },
+      { kind: "work", time: leave, title: "Leave work", detail: "Walk to Bloor–Yonge, Line 2 west 1 stop" },
       { kind: "line1", time: onLine1, title: "Line 1 north at St George", detail: "Toward Vaughan, 11 stops to Downsview Park" },
-      { kind: "station", time: atDownsview, title: "Arrive Downsview Park", detail: "Walk to the GO platform" },
-      { kind: "go", time: train.departAt, title: "GO train to Rutherford", detail: "Barrie line, northbound" },
+      { kind: "station", time: atDownsview, title: "Arrive Downsview Park", detail: "Up the stairs to the GO platform" },
+      { kind: "go", time: train.departAt, title: "GO train to Rutherford",
+        detail: wait > 0 ? `Barrie line, northbound · ${wait} min to spare` : "Barrie line, northbound" },
       { kind: "car", time: train.arriveAt, title: "Arrive Rutherford", detail: "Back at your car" },
     ],
   };
 }
 
-// Evening trips you can still make (leave-work time not yet passed), soonest first.
+// Trains you can still catch if you leave at `now` or later, soonest first.
 export function eveningOptions(tt, now, settings, count = 8) {
   return trainsFrom(tt, now, "northbound")
     .map((t) => eveningTrip(t, settings))
     .filter((e) => e.leaveWork >= now)
     .slice(0, count);
+}
+
+// "If I leave now": the first train you can realistically catch, timed from now.
+export function leaveNow(tt, now, settings) {
+  const opts = eveningOptions(tt, now, settings, 2);
+  if (!opts.length) return null;
+  return { now: eveningTrip(opts[0].train, settings, now), backup: opts[1] || null };
 }
 
 // ---------- Formatting ----------

@@ -1,7 +1,7 @@
 {
  "format": "commute-timetable",
  "version": 1,
- "generatedAt": "2026-12-12T10:28:37Z",
+ "generatedAt": "2026-12-13T10:35:08Z",
  "timezone": "America/Toronto",
  "line": "Barrie",
  "stations": {
@@ -22,7 +22,7 @@
   "southbound": "Rutherford GO -> Downsview Park GO (toward Union). depart = at Rutherford, arrive = at Downsview Park",
   "northbound": "Downsview Park GO -> Rutherford GO (toward Barrie). depart = at Downsview Park, arrive = at Rutherford"
  },
- "firstDate": "2026-12-11",
+ "firstDate": "2026-12-12",
  "lastDate": "2027-01-01",
  "source": {
   "url": "https://assets.metrolinx.com/raw/upload/Documents/Metrolinx/Open%20Data/GO-GTFS.zip",
@@ -32,223 +32,30 @@
  },
  "attribution": "Timetable data used with permission of Metrolinx (GO Transit open data). Metrolinx makes no warranties about the accuracy or currency of the data.",
  "days": {
-  "2026-12-11": "S1",
-  "2026-12-12": "S2",
-  "2026-12-13": "S2",
-  "2026-12-14": "S1",
-  "2026-12-15": "S1",
-  "2026-12-16": "S1",
-  "2026-12-17": "S1",
-  "2026-12-18": "S1",
-  "2026-12-19": "S2",
-  "2026-12-20": "S2",
+  "2026-12-12": "S1",
+  "2026-12-13": "S1",
+  "2026-12-14": "S2",
+  "2026-12-15": "S2",
+  "2026-12-16": "S2",
+  "2026-12-17": "S2",
+  "2026-12-18": "S2",
+  "2026-12-19": "S1",
+  "2026-12-20": "S1",
   "2026-12-21": "S3",
   "2026-12-22": "S3",
   "2026-12-23": "S3",
   "2026-12-24": "S3",
-  "2026-12-25": "S2",
-  "2026-12-26": "S2",
-  "2026-12-27": "S2",
-  "2026-12-28": "S2",
+  "2026-12-25": "S1",
+  "2026-12-26": "S1",
+  "2026-12-27": "S1",
+  "2026-12-28": "S1",
   "2026-12-29": "S3",
   "2026-12-30": "S3",
   "2026-12-31": "S4",
-  "2027-01-01": "S2"
+  "2027-01-01": "S1"
  },
  "schedules": {
   "S1": {
-   "southbound": [
-    {
-     "depart": "06:00",
-     "arrive": "06:09",
-     "headsign": "BR - Union Station GO",
-     "trip": "20261211-BR-6504"
-    },
-    {
-     "depart": "06:30",
-     "arrive": "06:39",
-     "headsign": "BR - Union Station GO",
-     "trip": "20261211-BR-6606"
-    },
-    {
-     "depart": "07:00",
-     "arrive": "07:09",
-     "headsign": "BR - Union Station GO",
-     "trip": "20261211-BR-6806"
-    },
-    {
-     "depart": "07:30",
-     "arrive": "07:39",
-     "headsign": "BR - Union Station GO",
-     "trip": "20261211-BR-6608"
-    },
-    {
-     "depart": "07:50",
-     "arrive": "07:59",
-     "headsign": "BR - Union Station GO",
-     "trip": "20261211-BR-6108"
-    },
-    {
-     "depart": "08:10",
-     "arrive": "08:19",
-     "headsign": "BR - Union Station GO",
-     "trip": "20261211-BR-6808"
-    },
-    {
-     "depart": "08:25",
-     "arrive": "08:34",
-     "headsign": "BR - Union Station GO",
-     "trip": "20261211-BR-6908"
-    },
-    {
-     "depart": "09:19",
-     "arrive": "09:28",
-     "headsign": "BR - Union Station GO",
-     "trip": "20261211-BR-6910"
-    },
-    {
-     "depart": "10:17",
-     "arrive": "10:27",
-     "headsign": "BR - Union Station GO",
-     "trip": "20261211-BR-6912"
-    },
-    {
-     "depart": "11:18",
-     "arrive": "11:27",
-     "headsign": "BR - Union Station GO",
-     "trip": "20261211-BR-6314"
-    },
-    {
-     "depart": "12:16",
-     "arrive": "12:26",
-     "headsign": "BR - Union Station GO",
-     "trip": "20261211-BR-6316"
-    },
-    {
-     "depart": "13:16",
-     "arrive": "13:26",
-     "headsign": "BR - Union Station GO",
-     "trip": "20261211-BR-6318"
-    },
-    {
-     "depart": "14:22",
-     "arrive": "14:32",
-     "headsign": "BR - Union Station GO",
-     "trip": "20261211-BR-6920"
-    },
-    {
-     "depart": "15:25",
-     "arrive": "15:35",
-     "headsign": "BR - Union Station GO",
-     "trip": "20261211-BR-6322"
-    },
-    {
-     "depart": "20:16",
-     "arrive": "20:26",
-     "headsign": "BR - Union Station GO",
-     "trip": "20261211-BR-6332"
-    },
-    {
-     "depart": "21:16",
-     "arrive": "21:26",
-     "headsign": "BR - Union Station GO",
-     "trip": "20261211-BR-6334"
-    }
-   ],
-   "northbound": [
-    {
-     "depart": "10:13",
-     "arrive": "10:23",
-     "headsign": "BR - Allandale Waterfront GO",
-     "trip": "20261211-BR-6911"
-    },
-    {
-     "depart": "11:13",
-     "arrive": "11:24",
-     "headsign": "BR - Aurora GO",
-     "trip": "20261211-BR-6313"
-    },
-    {
-     "depart": "12:13",
-     "arrive": "12:23",
-     "headsign": "BR - Aurora GO",
-     "trip": "20261211-BR-6315"
-    },
-    {
-     "depart": "13:13",
-     "arrive": "13:23",
-     "headsign": "BR - Aurora GO",
-     "trip": "20261211-BR-6317"
-    },
-    {
-     "depart": "14:20",
-     "arrive": "14:30",
-     "headsign": "BR - Allandale Waterfront GO",
-     "trip": "20261211-BR-6919"
-    },
-    {
-     "depart": "15:21",
-     "arrive": "15:32",
-     "headsign": "BR - Bradford GO",
-     "trip": "20261211-BR-6521"
-    },
-    {
-     "depart": "16:12",
-     "arrive": "16:22",
-     "headsign": "BR - Allandale Waterfront GO",
-     "trip": "20261211-BR-6923"
-    },
-    {
-     "depart": "16:57",
-     "arrive": "17:07",
-     "headsign": "BR - Allandale Waterfront GO",
-     "trip": "20261211-BR-6825"
-    },
-    {
-     "depart": "17:12",
-     "arrive": "17:22",
-     "headsign": "BR - Aurora GO",
-     "trip": "20261211-BR-6325"
-    },
-    {
-     "depart": "17:27",
-     "arrive": "17:37",
-     "headsign": "BR - Allandale Waterfront GO",
-     "trip": "20261211-BR-6627"
-    },
-    {
-     "depart": "17:42",
-     "arrive": "17:52",
-     "headsign": "BR - Allandale Waterfront GO",
-     "trip": "20261211-BR-6727"
-    },
-    {
-     "depart": "18:12",
-     "arrive": "18:22",
-     "headsign": "BR - Allandale Waterfront GO",
-     "trip": "20261211-BR-6927"
-    },
-    {
-     "depart": "19:13",
-     "arrive": "19:23",
-     "headsign": "BR - Aurora GO",
-     "trip": "20261211-BR-6329"
-    },
-    {
-     "depart": "20:13",
-     "arrive": "20:23",
-     "headsign": "BR - Aurora GO",
-     "trip": "20261211-BR-6331"
-    },
-    {
-     "depart": "22:43",
-     "arrive": "22:53",
-     "headsign": "BR - Allandale Waterfront GO",
-     "trip": "20261211-BR-6935"
-    }
-   ]
-  },
-  "S2": {
    "southbound": [
     {
      "depart": "15:17",
@@ -299,6 +106,198 @@
      "arrive": "23:23",
      "headsign": "BR - Allandale Waterfront GO",
      "trip": "20261212-BR-6937"
+    }
+   ]
+  },
+  "S2": {
+   "southbound": [
+    {
+     "depart": "06:00",
+     "arrive": "06:09",
+     "headsign": "BR - Union Station GO",
+     "trip": "20261214-BR-6504"
+    },
+    {
+     "depart": "06:30",
+     "arrive": "06:39",
+     "headsign": "BR - Union Station GO",
+     "trip": "20261214-BR-6606"
+    },
+    {
+     "depart": "07:00",
+     "arrive": "07:09",
+     "headsign": "BR - Union Station GO",
+     "trip": "20261214-BR-6806"
+    },
+    {
+     "depart": "07:30",
+     "arrive": "07:39",
+     "headsign": "BR - Union Station GO",
+     "trip": "20261214-BR-6608"
+    },
+    {
+     "depart": "07:50",
+     "arrive": "07:59",
+     "headsign": "BR - Union Station GO",
+     "trip": "20261214-BR-6108"
+    },
+    {
+     "depart": "08:10",
+     "arrive": "08:19",
+     "headsign": "BR - Union Station GO",
+     "trip": "20261214-BR-6808"
+    },
+    {
+     "depart": "08:25",
+     "arrive": "08:34",
+     "headsign": "BR - Union Station GO",
+     "trip": "20261214-BR-6908"
+    },
+    {
+     "depart": "09:19",
+     "arrive": "09:28",
+     "headsign": "BR - Union Station GO",
+     "trip": "20261214-BR-6910"
+    },
+    {
+     "depart": "10:17",
+     "arrive": "10:27",
+     "headsign": "BR - Union Station GO",
+     "trip": "20261214-BR-6912"
+    },
+    {
+     "depart": "11:18",
+     "arrive": "11:27",
+     "headsign": "BR - Union Station GO",
+     "trip": "20261214-BR-6314"
+    },
+    {
+     "depart": "12:16",
+     "arrive": "12:26",
+     "headsign": "BR - Union Station GO",
+     "trip": "20261214-BR-6316"
+    },
+    {
+     "depart": "13:16",
+     "arrive": "13:26",
+     "headsign": "BR - Union Station GO",
+     "trip": "20261214-BR-6318"
+    },
+    {
+     "depart": "14:22",
+     "arrive": "14:32",
+     "headsign": "BR - Union Station GO",
+     "trip": "20261214-BR-6920"
+    },
+    {
+     "depart": "15:25",
+     "arrive": "15:35",
+     "headsign": "BR - Union Station GO",
+     "trip": "20261214-BR-6322"
+    },
+    {
+     "depart": "20:16",
+     "arrive": "20:26",
+     "headsign": "BR - Union Station GO",
+     "trip": "20261214-BR-6332"
+    },
+    {
+     "depart": "21:16",
+     "arrive": "21:26",
+     "headsign": "BR - Union Station GO",
+     "trip": "20261214-BR-6334"
+    }
+   ],
+   "northbound": [
+    {
+     "depart": "10:13",
+     "arrive": "10:23",
+     "headsign": "BR - Allandale Waterfront GO",
+     "trip": "20261214-BR-6911"
+    },
+    {
+     "depart": "11:13",
+     "arrive": "11:24",
+     "headsign": "BR - Aurora GO",
+     "trip": "20261214-BR-6313"
+    },
+    {
+     "depart": "12:13",
+     "arrive": "12:23",
+     "headsign": "BR - Aurora GO",
+     "trip": "20261214-BR-6315"
+    },
+    {
+     "depart": "13:13",
+     "arrive": "13:23",
+     "headsign": "BR - Aurora GO",
+     "trip": "20261214-BR-6317"
+    },
+    {
+     "depart": "14:20",
+     "arrive": "14:30",
+     "headsign": "BR - Allandale Waterfront GO",
+     "trip": "20261214-BR-6919"
+    },
+    {
+     "depart": "15:21",
+     "arrive": "15:32",
+     "headsign": "BR - Bradford GO",
+     "trip": "20261214-BR-6521"
+    },
+    {
+     "depart": "16:12",
+     "arrive": "16:22",
+     "headsign": "BR - Allandale Waterfront GO",
+     "trip": "20261214-BR-6923"
+    },
+    {
+     "depart": "16:57",
+     "arrive": "17:07",
+     "headsign": "BR - Allandale Waterfront GO",
+     "trip": "20261214-BR-6825"
+    },
+    {
+     "depart": "17:12",
+     "arrive": "17:22",
+     "headsign": "BR - Aurora GO",
+     "trip": "20261214-BR-6325"
+    },
+    {
+     "depart": "17:27",
+     "arrive": "17:37",
+     "headsign": "BR - Allandale Waterfront GO",
+     "trip": "20261214-BR-6627"
+    },
+    {
+     "depart": "17:42",
+     "arrive": "17:52",
+     "headsign": "BR - Allandale Waterfront GO",
+     "trip": "20261214-BR-6727"
+    },
+    {
+     "depart": "18:12",
+     "arrive": "18:22",
+     "headsign": "BR - Allandale Waterfront GO",
+     "trip": "20261214-BR-6927"
+    },
+    {
+     "depart": "19:13",
+     "arrive": "19:23",
+     "headsign": "BR - Aurora GO",
+     "trip": "20261214-BR-6329"
+    },
+    {
+     "depart": "20:13",
+     "arrive": "20:23",
+     "headsign": "BR - Aurora GO",
+     "trip": "20261214-BR-6331"
+    },
+    {
+     "depart": "22:43",
+     "arrive": "22:53",
+     "headsign": "BR - Allandale Waterfront GO",
+     "trip": "20261214-BR-6935"
     }
    ]
   },

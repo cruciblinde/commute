@@ -1,7 +1,7 @@
 {
  "format": "commute-timetable",
  "version": 1,
- "generatedAt": "2026-12-13T10:35:08Z",
+ "generatedAt": "2026-12-14T10:59:10Z",
  "timezone": "America/Toronto",
  "line": "Barrie",
  "stations": {
@@ -22,7 +22,7 @@
   "southbound": "Rutherford GO -> Downsview Park GO (toward Union). depart = at Rutherford, arrive = at Downsview Park",
   "northbound": "Downsview Park GO -> Rutherford GO (toward Barrie). depart = at Downsview Park, arrive = at Rutherford"
  },
- "firstDate": "2026-12-12",
+ "firstDate": "2026-12-13",
  "lastDate": "2027-01-01",
  "source": {
   "url": "https://assets.metrolinx.com/raw/upload/Documents/Metrolinx/Open%20Data/GO-GTFS.zip",
@@ -32,7 +32,6 @@
  },
  "attribution": "Timetable data used with permission of Metrolinx (GO Transit open data). Metrolinx makes no warranties about the accuracy or currency of the data.",
  "days": {
-  "2026-12-12": "S1",
   "2026-12-13": "S1",
   "2026-12-14": "S2",
   "2026-12-15": "S2",
@@ -61,25 +60,25 @@
      "depart": "15:17",
      "arrive": "15:26",
      "headsign": "BR - Union Station GO",
-     "trip": "20261212-BR-6922"
+     "trip": "20261213-BR-6922"
     },
     {
      "depart": "17:17",
      "arrive": "17:26",
      "headsign": "BR - Union Station GO",
-     "trip": "20261212-BR-6926"
+     "trip": "20261213-BR-6926"
     },
     {
      "depart": "19:16",
      "arrive": "19:26",
      "headsign": "BR - Union Station GO",
-     "trip": "20261212-BR-6330"
+     "trip": "20261213-BR-6330"
     },
     {
      "depart": "21:20",
      "arrive": "21:29",
      "headsign": "BR - Union Station GO",
-     "trip": "20261212-BR-6334"
+     "trip": "20261213-BR-6334"
     }
    ],
    "northbound": [
@@ -87,25 +86,25 @@
      "depart": "17:13",
      "arrive": "17:23",
      "headsign": "BR - Aurora GO",
-     "trip": "20261212-BR-6325"
+     "trip": "20261213-BR-6325"
     },
     {
      "depart": "19:13",
      "arrive": "19:23",
      "headsign": "BR - Aurora GO",
-     "trip": "20261212-BR-6329"
+     "trip": "20261213-BR-6329"
     },
     {
      "depart": "21:17",
      "arrive": "21:27",
      "headsign": "BR - Allandale Waterfront GO",
-     "trip": "20261212-BR-6933"
+     "trip": "20261213-BR-6933"
     },
     {
      "depart": "23:13",
      "arrive": "23:23",
      "headsign": "BR - Allandale Waterfront GO",
-     "trip": "20261212-BR-6937"
+     "trip": "20261213-BR-6937"
     }
    ]
   },

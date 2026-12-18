@@ -150,3 +150,14 @@ input[type="checkbox"] { width: 24px !important; height: 24px; accent-color: var
 .tchips { margin-top: 4px; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .hero-top { align-items: flex-start; }
+
+/* Day strip */
+.dstrip { display: flex; gap: 6px; overflow-x: auto; margin: 0 -16px 10px; padding: 0 16px 2px; scrollbar-width: none; }
+.dstrip::-webkit-scrollbar { display: none; }
+.dchip { position: relative; flex: 1 0 auto; min-width: 50px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 6px 10px; cursor: pointer; }
+.dchip span { color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; }
+.dchip b { font-size: 16px; font-weight: 700; }
+.dchip:first-child b:empty { display: none; }
+.dchip.on { background: var(--accent); border-color: var(--accent); }
+.dchip.on span, .dchip.on b { color: #0b1220; }
+.dchip.cal input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; -webkit-appearance: none; appearance: none; }

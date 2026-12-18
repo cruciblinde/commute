@@ -116,6 +116,40 @@ function dayBar(n) {
     ${isToday ? "" : `<button class="chip today-chip" data-goto="">Back to today</button>`}`;
 }
 
+// Always-visible row of days (next 5 with trains) plus a calendar button for any date.
+function dateStrip(n) {
+  const sel = selDay(n);
+  const days = [];
+  let iso = today(n);
+  if (!state.tt.days[iso]) iso = shiftDay(state.tt, iso, 1);
+  while (iso && days.length < 5) { days.push(iso); iso = shiftDay(state.tt, iso, 1); }
+  const label = (d) => {
+    if (d === today(n)) return ["Today", ""];
+    const [y, m, dd] = d.split("-").map(Number);
+    const dt = new Date(y, m - 1, dd);
+    return [dt.toLocaleDateString("en-CA", { weekday: "short" }), String(dd)];
+  };
+  const inStrip = days.includes(sel);
+  const min = state.tt.firstDate < today(n) ? today(n) : state.tt.firstDate;
+  const [y, m, d] = sel.split("-").map(Number);
+  const selText = new Date(y, m - 1, d).toLocaleDateString("en-CA", { weekday: "short", month: "short", day: "numeric" });
+  return `
+    <div class="dstrip" role="tablist" aria-label="Day">
+      ${days.map((d) => { const [a, b] = label(d); return `<button class="dchip${d === sel ? " on" : ""}" data-day="${d}"><span>${a}</span>${b ? `<b>${b}</b>` : ""}</button>`; }).join("")}
+      <label class="dchip cal${inStrip ? "" : " on"}" title="Pick any date">
+        <span>${inStrip ? "📅" : esc(selText.split(",")[0])}</span><b>${inStrip ? "More" : esc(selText.replace(/^\w+,\s*/, ""))}</b>
+        <input type="date" id="daypick" value="${sel}" min="${min}" max="${esc(state.tt.lastDate)}" aria-label="Pick a date">
+      </label>
+    </div>`;
+}
+
+function wireDateStrip(tab, n) {
+  const view = $(`#view-${tab}`);
+  view.querySelectorAll("[data-day]").forEach((b) => b.addEventListener("click", () => setDay(b.dataset.day, n)));
+  const dp = view.querySelector("#daypick");
+  dp?.addEventListener("change", () => { if (/^\d{4}-\d{2}-\d{2}$/.test(dp.value)) { dp.blur(); setDay(dp.value, n); } });
+}
+
 function setDay(iso, n) {
   state.day = !iso || iso === today(n) ? null : iso;
   state.leaveTime.work = state.leaveTime.home = null;
@@ -218,14 +252,13 @@ const platformOf = (p) => (p.live && p.live.platform ? `Platform ${esc(p.live.pl
 // Summary in the controls button, e.g. "Today · Leaving now".
 function controlsLabel(tab, n) {
   const iso = selDay(n);
-  const day = iso === today(n) ? "Today" : dayLabel(iso, n).split(",")[0];
   const mode = state.ui[`${tab}Mode`];
   if (mode === "arrive") {
     const target = state.ui[`${tab}Target`] || (tab === "work" ? state.settings.arriveBy : state.settings.homeArriveBy);
-    return `${day} · Arrive by ${textOf(target)}`;
+    return `Arrive by ${textOf(target)}`;
   }
   const v = state.leaveTime[tab];
-  return `${day} · ${v ? `Leave at ${textOf(v)}` : iso === today(n) ? "Leaving now" : "All day"}`;
+  return v ? `Leave at ${textOf(v)}` : iso === today(n) ? "Leaving now" : "All day";
 }
 
 function heroHTML(tab, p, n, heading) {
@@ -291,8 +324,9 @@ function renderPlans(tab, plans, heading, moreTitle, emptyText, n) {
 
   let html = `
     <div class="route">${tab === "work" ? "Rutherford → Downsview Park" : "Downsview Park → Rutherford"}</div>
-    <button class="controls" data-controls aria-expanded="${state.controlsOpen}">${esc(controlsLabel(tab, n))}<span class="chev">${state.controlsOpen ? "▴" : "▾"}</span></button>
-    ${state.controlsOpen ? `<div class="panel">${dayBar(n)}${modeBar(tab, n)}</div>` : ""}
+    ${dateStrip(n)}
+    <button class="controls" data-controls aria-expanded="${state.controlsOpen}">🕐 ${esc(controlsLabel(tab, n))}<span class="chev">${state.controlsOpen ? "▴" : "▾"}</span></button>
+    ${state.controlsOpen ? `<div class="panel">${modeBar(tab, n)}</div>` : ""}
     ${staleWarning(state.tt, n)}`;
   if (!plans.length) {
     const next = shiftDay(state.tt, selDay(n), 1);
@@ -308,7 +342,8 @@ function renderPlans(tab, plans, heading, moreTitle, emptyText, n) {
   view.querySelector("[data-controls]").addEventListener("click", () => { state.controlsOpen = !state.controlsOpen; render(); });
   view.querySelectorAll("[data-goto]").forEach((b) => b.addEventListener("click", () => setDay(b.dataset.goto, n)));
   view.querySelector(".trip-steps")?.addEventListener("toggle", (e) => { state.stepsOpen = e.target.open; });
-  if (state.controlsOpen) { wireDayBar(tab, n); wireModeBar(tab); }
+  wireDateStrip(tab, n);
+  if (state.controlsOpen) wireModeBar(tab);
   wireRows(tab);
 }
 

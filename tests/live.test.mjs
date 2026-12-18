@@ -78,3 +78,19 @@ test("live stays off unless switched on with a relay and code", async () => {
   assert.equal(r.u, "https://r.workers.dev/live?stop=DW");
   assert.equal(r.code, "c");
 });
+
+test("worker /health reports key status without leaking it", async () => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify(NEXT));
+  globalThis.caches = { default: { match: async () => undefined, put: async () => {} } };
+  try {
+    const r = await worker.fetch(new Request("https://x.dev/health"), { METROLINX_KEY: "my-key", ACCESS_CODE: "s" }, { waitUntil() {} });
+    const body = await r.json();
+    assert.equal(body.ok, true);
+    assert.equal(body.lineCount, 4);
+    assert.equal(body.barrie.length, 3);
+    assert.ok(!JSON.stringify(body).includes("my-key"));
+    const r2 = await worker.fetch(new Request("https://x.dev/health"), {}, { waitUntil() {} });
+    assert.deepEqual(await r2.json(), { ok: false, hasKey: false, hasAccessCode: false });
+  } finally { globalThis.fetch = realFetch; }
+});

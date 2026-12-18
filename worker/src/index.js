@@ -31,6 +31,9 @@ export default {
     const json = (body, status = 200, extra = {}) =>
       new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", ...cors, ...extra } });
 
+    // Public health check: proves the key works and shows the shape of Metrolinx's data.
+    // Never returns the key or the access code. Cached like /live.
+    if (url.pathname === "/health") return json(await health(env, ctx));
     if (url.pathname !== "/live") return json({ ok: false, error: "not found" }, 404);
     if (!env.ACCESS_CODE || request.headers.get("X-Access-Code") !== env.ACCESS_CODE)
       return json({ ok: false, error: "wrong access code" }, 401);
@@ -59,6 +62,36 @@ export default {
     }
   },
 };
+
+async function health(env, ctx) {
+  const out = { ok: false, hasKey: Boolean(env.METROLINX_KEY), hasAccessCode: Boolean(env.ACCESS_CODE) };
+  if (!env.METROLINX_KEY) return out;
+  const cache = caches.default;
+  const cacheKey = new Request("https://cache.local/health");
+  const hit = await cache.match(cacheKey);
+  if (hit) return hit.json();
+  try {
+    const r = await fetch(`${API}/Stop/NextService/RU?key=${encodeURIComponent(env.METROLINX_KEY)}`, { headers: { Accept: "application/json" } });
+    out.metrolinxStatus = r.status;
+    const text = await r.text();
+    let body = null;
+    try { body = JSON.parse(text); } catch { out.notJson = text.slice(0, 200).replaceAll(env.METROLINX_KEY, "***"); }
+    if (body) {
+      out.topKeys = Object.keys(body);
+      out.metadata = body.Metadata || null;
+      const lines = body?.NextService?.Lines || [];
+      out.lineCount = lines.length;
+      out.firstLineFields = lines[0] ? Object.keys(lines[0]) : [];
+      out.firstLine = lines[0] || null;
+      out.barrie = normalize(body, null, "RU").slice(0, 3);
+      out.ok = r.ok && out.barrie.length > 0;
+    }
+  } catch (e) {
+    out.error = String(e.message || e);
+  }
+  ctx.waitUntil(cache.put(cacheKey, new Response(JSON.stringify(out), { headers: { "Cache-Control": `max-age=${CACHE_SECONDS}` } })));
+  return out;
+}
 
 async function getJSON(u) {
   const r = await fetch(u, { headers: { Accept: "application/json" } });

@@ -1,6 +1,8 @@
 // Service worker: makes the app open instantly and work offline (e.g. on the subway).
 // Bump VERSION whenever app files change so phones pick up the new version.
-const VERSION = "commute-v7";
+// Fetches skip the browser's HTTP cache ("reload"/"no-cache") so a new version never
+// gets filled with stale copies of the app files.
+const VERSION = "commute-v8";
 const SHELL = [
   "./",
   "index.html",
@@ -16,7 +18,7 @@ const SHELL = [
 ];
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (e) => {
@@ -34,7 +36,7 @@ self.addEventListener("fetch", (e) => {
   if (isTimetable) {
     // Network first (fresh timetable), fall back to the saved copy when offline.
     e.respondWith(
-      fetch(req).then((res) => {
+      fetch(req, { cache: "no-cache" }).then((res) => {
         if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put("timetable.json", copy)); }
         return res;
       }).catch(() => caches.match("timetable.json"))
@@ -44,7 +46,7 @@ self.addEventListener("fetch", (e) => {
   // App files: answer from cache instantly, refresh the cache in the background.
   e.respondWith(
     caches.match(req, { ignoreSearch: true }).then((cached) => {
-      const fresh = fetch(req).then((res) => {
+      const fresh = fetch(req, { cache: "no-cache" }).then((res) => {
         if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); }
         return res;
       }).catch(() => cached);

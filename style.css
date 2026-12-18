@@ -161,3 +161,20 @@ input[type="checkbox"] { width: 24px !important; height: 24px; accent-color: var
 .dchip.on { background: var(--accent); border-color: var(--accent); }
 .dchip.on span, .dchip.on b { color: #0b1220; }
 .dchip.cal input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; -webkit-appearance: none; appearance: none; }
+
+/* Month calendar */
+.dchip.cal.open { border-color: var(--accent); }
+.calendar { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 10px 12px 6px; margin-bottom: 12px; }
+.cal-head { display: grid; grid-template-columns: 40px 1fr 40px; align-items: center; text-align: center; margin-bottom: 6px; }
+.cal-head b { font-size: 16px; }
+.cal-nav { height: 36px; border: 0; border-radius: 10px; background: var(--card-2); font-size: 22px; line-height: 1; cursor: pointer; touch-action: manipulation; }
+.cal-nav:disabled { opacity: .3; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.cw { text-align: center; color: var(--muted); font-size: 11px; font-weight: 700; padding: 2px 0; }
+.cd { height: 40px; display: flex; align-items: center; justify-content: center; border-radius: 12px; font-size: 15px; font-weight: 600; border: 0; background: none; touch-action: manipulation; }
+.cd.empty { visibility: hidden; }
+.cd.off { color: #444b56; }
+.cd.has { background: var(--card-2); cursor: pointer; }
+.cd.today { box-shadow: inset 0 0 0 2px var(--accent); }
+.cd.sel { background: var(--accent); color: #0b1220; }
+.cal-note { color: var(--muted); font-size: 12px; margin: 8px 2px 4px; }

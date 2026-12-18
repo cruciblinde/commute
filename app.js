@@ -18,7 +18,9 @@ const state = {
   leaveTime: { work: null, home: null }, // null = now (not saved, resets when the app reopens)
   open: { work: new Set(), home: new Set() }, // collapsed rows the user opened
   live: {}, // stop code -> { data, at, error, loading }
-  controlsOpen: false, // day / leave-at / arrive-by panel
+  controlsOpen: false, // leave-at / arrive-by panel
+  calOpen: false,      // month calendar
+  calMonth: null,      // "YYYY-MM" shown in the calendar
   stepsOpen: true,     // hero "Trip details" open
 };
 
@@ -136,18 +138,58 @@ function dateStrip(n) {
   return `
     <div class="dstrip" role="tablist" aria-label="Day">
       ${days.map((d) => { const [a, b] = label(d); return `<button class="dchip${d === sel ? " on" : ""}" data-day="${d}"><span>${a}</span>${b ? `<b>${b}</b>` : ""}</button>`; }).join("")}
-      <label class="dchip cal${inStrip ? "" : " on"}" title="Pick any date">
-        <span>${inStrip ? "📅" : esc(selText.split(",")[0])}</span><b>${inStrip ? "More" : esc(selText.replace(/^\w+,\s*/, ""))}</b>
-        <input type="date" id="daypick" value="${sel}" min="${min}" max="${esc(state.tt.lastDate)}" aria-label="Pick a date">
-      </label>
+      <button class="dchip cal${inStrip ? "" : " on"}${state.calOpen ? " open" : ""}" data-cal aria-expanded="${state.calOpen}">
+        <span>${inStrip ? "📅" : esc(selText.split(",")[0])}</span><b>${inStrip ? "Calendar" : esc(selText.replace(/^\w+,\s*/, ""))}</b>
+      </button>
+    </div>
+    ${state.calOpen ? calendarHTML(n) : ""}`;
+}
+
+// Month grid. Days with trains can be tapped; arrows switch months.
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+function calendarHTML(n) {
+  const sel = selDay(n), tdy = today(n);
+  const [cy, cm] = (state.calMonth || sel.slice(0, 7)).split("-").map(Number);
+  const first = new Date(cy, cm - 1, 1);
+  const daysIn = new Date(cy, cm, 0).getDate();
+  const thisMonth = tdy.slice(0, 7);
+  const ym = `${cy}-${String(cm).padStart(2, "0")}`;
+  const cells = [];
+  for (let i = 0; i < first.getDay(); i++) cells.push(`<span class="cd empty"></span>`);
+  for (let d = 1; d <= daysIn; d++) {
+    const iso = `${ym}-${String(d).padStart(2, "0")}`;
+    const has = Boolean(state.tt.days[iso]) && iso >= tdy;
+    const cls = ["cd", has ? "has" : "off", iso === tdy ? "today" : "", iso === sel ? "sel" : ""].join(" ");
+    cells.push(has ? `<button class="${cls}" data-day="${iso}">${d}</button>` : `<span class="${cls}">${d}</span>`);
+  }
+  const beyond = ym > state.tt.lastDate.slice(0, 7);
+  const lastPretty = (() => { const [y, m, d] = state.tt.lastDate.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString("en-CA", { month: "short", day: "numeric" }); })();
+  return `
+    <div class="calendar">
+      <div class="cal-head">
+        <button class="cal-nav" data-month="-1" ${ym <= thisMonth ? "disabled" : ""} aria-label="Previous month">‹</button>
+        <b>${MONTHS[cm - 1]} ${cy}</b>
+        <button class="cal-nav" data-month="1" aria-label="Next month">›</button>
+      </div>
+      <div class="cal-grid">${["S", "M", "T", "W", "T", "F", "S"].map((w) => `<span class="cw">${w}</span>`).join("")}${cells.join("")}</div>
+      <p class="cal-note">${beyond ? `GO hasn't published times for ${MONTHS[cm - 1]} yet.` : ""} GO's timetable currently runs to ${esc(lastPretty)}; it updates by itself as GO adds more.</p>
     </div>`;
 }
 
 function wireDateStrip(tab, n) {
   const view = $(`#view-${tab}`);
-  view.querySelectorAll("[data-day]").forEach((b) => b.addEventListener("click", () => setDay(b.dataset.day, n)));
-  const dp = view.querySelector("#daypick");
-  dp?.addEventListener("change", () => { if (/^\d{4}-\d{2}-\d{2}$/.test(dp.value)) { dp.blur(); setDay(dp.value, n); } });
+  view.querySelectorAll("[data-day]").forEach((b) => b.addEventListener("click", () => { state.calOpen = false; setDay(b.dataset.day, n); }));
+  view.querySelector("[data-cal]")?.addEventListener("click", () => {
+    state.calOpen = !state.calOpen;
+    state.calMonth = selDay(n).slice(0, 7);
+    render();
+  });
+  view.querySelectorAll("[data-month]").forEach((b) => b.addEventListener("click", () => {
+    const [y, m] = (state.calMonth || selDay(n).slice(0, 7)).split("-").map(Number);
+    const d = new Date(y, m - 1 + Number(b.dataset.month), 1);
+    state.calMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    render();
+  }));
 }
 
 function setDay(iso, n) {

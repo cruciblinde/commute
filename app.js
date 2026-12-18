@@ -18,6 +18,8 @@ const state = {
   leaveTime: { work: null, home: null }, // null = now (not saved, resets when the app reopens)
   open: { work: new Set(), home: new Set() }, // collapsed rows the user opened
   live: {}, // stop code -> { data, at, error, loading }
+  controlsOpen: false, // day / leave-at / arrive-by panel
+  stepsOpen: true,     // hero "Trip details" open
 };
 
 const LIVE_EVERY_MS = 30000;
@@ -124,7 +126,6 @@ function setDay(iso, n) {
 function wireDayBar(tab, n) {
   const view = $(`#view-${tab}`);
   view.querySelectorAll("[data-shift]").forEach((b) => b.addEventListener("click", () => b.dataset.shift && setDay(b.dataset.shift, n)));
-  view.querySelectorAll("[data-goto]").forEach((b) => b.addEventListener("click", () => setDay(b.dataset.goto, n)));
   const dp = view.querySelector("#daypick");
   dp.addEventListener("change", () => { if (/^\d{4}-\d{2}-\d{2}$/.test(dp.value)) { dp.blur(); setDay(dp.value, n); } });
 }
@@ -181,81 +182,133 @@ function wireRows(tab) {
   }));
 }
 
-// Base time for "Leave at": now, or today at the chosen time.
+// Base time for "Leave at": now, or the chosen time on the selected day (null = whole day).
 function leaveBase(tab, n) {
   const v = state.leaveTime[tab];
   const iso = selDay(n);
   if (v) return timeOn(iso, v);
-  return iso === today(n) ? n : null; // null = the whole day
+  return iso === today(n) ? n : null;
 }
 
-// One plan card. The first is always open; the rest are one-line rows you can open.
-function planCard(tab, p, i, n, heading) {
+const T = (d) => fmtTime(d).text;
+const big = (d) => { const f = fmtTime(d); return `${f.hm}<small>${f.ap}</small>`; };
+
+// "in 12 min" style countdown, only for today and within 3 hours.
+function countdown(target, n) {
+  const mins = Math.round((target - n) / 60000);
+  if (target.toDateString() !== n.toDateString() && mins > 180) return null;
+  if (mins < 0 || mins > 180) return null;
+  return mins;
+}
+
+// Status chip: live info first, then on-time-for-work.
+function liveChip(p) {
+  if (!p.live) return "";
+  if (p.live.cancelled) return `<span class="chip-s late">Cancelled</span>`;
+  if (p.live.delayMin >= 1) return `<span class="chip-s late">Train ${p.live.delayMin} min late</span>`;
+  return `<span class="chip-s ok">● Train on time</span>`;
+}
+// Live problems first; otherwise (to work) whether you'll be on time for work.
+function statusChip(tab, p, short) {
+  if (p.live && (p.live.cancelled || p.live.delayMin >= 1)) return liveChip(p);
+  return tab === "work" ? badge(p, short) : liveChip(p);
+}
+const platformOf = (p) => (p.live && p.live.platform ? `Platform ${esc(p.live.platform)}` : "");
+
+// Summary in the controls button, e.g. "Today · Leaving now".
+function controlsLabel(tab, n) {
+  const iso = selDay(n);
+  const day = iso === today(n) ? "Today" : dayLabel(iso, n).split(",")[0];
+  const mode = state.ui[`${tab}Mode`];
+  if (mode === "arrive") {
+    const target = state.ui[`${tab}Target`] || (tab === "work" ? state.settings.arriveBy : state.settings.homeArriveBy);
+    return `${day} · Arrive by ${textOf(target)}`;
+  }
+  const v = state.leaveTime[tab];
+  return `${day} · ${v ? `Leave at ${textOf(v)}` : iso === today(n) ? "Leaving now" : "All day"}`;
+}
+
+function heroHTML(tab, p, n, heading) {
+  const isWork = tab === "work";
+  const leaveNowMode = !isWork && state.ui.homeMode === "leave" && !state.leaveTime.home && p.train.serviceDate === today(n);
+  // What to count down to: the latest moment you can leave.
+  const leaveTarget = leaveNowMode ? p.latestLeave : p.leave;
+  const cd = countdown(leaveTarget, n);
+  const verb = isWork ? "Leave home" : "Leave work";
+  let headline;
+  if (cd === null) headline = `<div class="count"><span class="pre">${verb} by</span><span class="cnum">${big(leaveTarget)}</span></div>`;
+  else if (cd <= 0) headline = `<div class="count"><span class="pre">${verb}</span><span class="cnum">now</span></div>`;
+  else headline = `<div class="count"><span class="pre">${verb} ${leaveNowMode ? "within" : "in"}</span><span class="cnum">${cd}<small>min</small></span></div>`;
+  const plat = platformOf(p);
+  return `
+    <section class="hero">
+      <div class="hero-top"><span class="eyebrow">${heading}</span><span class="chips">${liveChip(p)}${isWork ? badge(p, false) : ""}</span></div>
+      ${headline}
+      <div class="facts">
+        <div><span>${isWork ? "Leave by" : "Leave by"}</span><b>${T(leaveTarget)}</b></div>
+        <div><span>Train</span><b>${T(p.train.departAt)}</b>${plat ? `<em>${plat}</em>` : ""}</div>
+        <div><span>${isWork ? "At work" : "Rutherford"}</span><b>${T(p.arrive)}</b></div>
+      </div>
+      ${p.live && p.live.delayMin >= 1 && !p.live.cancelled ? `<p class="hint late">Running ${p.live.delayMin} min late, expected ${T(new Date(p.train.departAt.getTime() + p.live.delayMin * 60000))}. Keep your plan: delays can shrink.</p>` : ""}
+      ${p.live && p.live.cancelled ? `<p class="hint late">This train is cancelled. Look at the next one below.</p>` : ""}
+      <details class="trip-steps" ${state.stepsOpen ? "open" : ""}>
+        <summary>Trip details</summary>
+        ${stepsHTML(p.steps)}
+      </details>
+    </section>`;
+}
+
+function rowHTML(tab, p, n) {
   const isWork = tab === "work";
   const k = keyOf(p);
-  const open = i === 0 || state.open[tab].has(k);
-  const isToday = p.train.serviceDate === today(n);
-  const dayNote = "";
-  const leaveLabel = isWork ? "Leave home by" : (i === 0 && state.ui.homeMode === "leave" ? "Leave work" : "Leave work by");
-  const arriveLabel = isWork ? "At work" : "Rutherford";
-  const station = isWork ? "Rutherford" : "Downsview Park";
-  const cd = isToday ? fmtCountdown(p.leave, n) : null;
-  const lt = liveText(p.live);
-  const liveCls = p.live ? (p.live.cancelled || p.live.delayMin >= 1 ? "late" : "ok") : "";
-  const liveHTML = lt ? `<span class="live ${liveCls}">${esc(lt)}</span>` : "";
-  const summary = `
-      <span class="main">${fmtTime(p.train.departAt).text} train${dayNote}${liveHTML}</span>
-      <span class="meta">${leaveLabel} ${fmtTime(p.leave).text} · ${arriveLabel} ${fmtTime(p.arrive).text}</span>
-      ${isWork ? badge(p, true) : ""}
-      <span class="chev" aria-hidden="true">${open ? "▴" : "▾"}</span>`;
-  if (!open) {
-    return `<button class="item" data-toggle="${esc(k)}" aria-expanded="false">${summary}</button>`;
-  }
-  const latestNote = !isWork && i === 0 && state.ui.homeMode === "leave" && p.latestLeave > p.leave
-    ? ` · latest you can leave: <b>${fmtTime(p.latestLeave).text}</b>` : "";
-  const body = `
-      <div class="pair">
-        <div><span class="k">${leaveLabel}</span><span class="big">${timeHTML(p.leave)}</span>
-          ${cd ? `<span class="countdown">${cd === "now" ? "Now" : cd}</span>` : ""}</div>
-        <div class="right"><span class="k">${arriveLabel}</span><span class="big">${timeHTML(p.arrive)}</span>
-          ${isWork ? badge(p) : ""}</div>
-      </div>
-      ${lt ? `<p class="liveline ${liveCls}">${esc(lt)}</p>` : ""}
-      <p class="sub">${fmtTime(p.train.departAt).text} train from ${station}${dayNote} · be on the platform by <b>${fmtTime(p.platform).text}</b>${latestNote}</p>
-      ${stepsHTML(p.steps)}`;
-  if (i === 0) {
-    return `<div class="card trip first"><p class="label">${heading}</p>${body}</div>`;
-  }
-  return `<div class="card trip"><button class="item open" data-toggle="${esc(k)}" aria-expanded="true">${summary}</button>${body}</div>`;
+  const open = state.open[tab].has(k);
+  const plat = platformOf(p);
+  return `
+    <div class="trow${open ? " open" : ""}">
+      <button class="trow-head" data-toggle="${esc(k)}" aria-expanded="${open}">
+        <span class="tt">${big(p.train.departAt)}</span>
+        <span class="tmid"><b>Leave by ${T(p.leave)}</b><span>${isWork ? "At work" : "Rutherford"} ${T(p.arrive)}${plat ? ` · ${plat}` : ""}</span><span class="tchips">${statusChip(tab, p, true)}</span></span>
+        <span class="chev">${open ? "▴" : "▾"}</span>
+      </button>
+      ${open ? `<div class="trow-body">${stepsHTML(p.steps)}</div>` : ""}
+    </div>`;
 }
 
 function renderPlans(tab, plans, heading, moreTitle, emptyText, n) {
   const view = $(`#view-${tab}`);
   const stop = tab === "work" ? "RU" : "DW";
-  let liveNote = "";
+  let liveLine = "";
   if (liveEnabled(state.settings) && selDay(n) === today(n)) {
     refreshLive(stop);
     const L = state.live[stop] || {};
     plans = applyLive(plans, L.data);
-    liveNote = L.error ? `Live times unavailable (${esc(L.error)}). Showing the schedule.`
-      : L.data ? `Live times updated ${fmtTime(new Date(L.data.fetchedAt)).text}.` : "Loading live times…";
+    liveLine = L.error ? `<span class="dot off"></span>Live unavailable · schedule`
+      : L.data ? `<span class="dot on"></span>Live · ${T(new Date(L.data.fetchedAt))}` : `<span class="dot"></span>Loading live…`;
+  } else {
+    liveLine = `<span class="dot off"></span>Schedule`;
   }
-  let html = staleWarning(state.tt, n) + dayBar(n) + modeBar(tab, n);
+  $("#status").innerHTML = liveLine;
+
+  let html = `
+    <div class="route">${tab === "work" ? "Rutherford → Downsview Park" : "Downsview Park → Rutherford"}</div>
+    <button class="controls" data-controls aria-expanded="${state.controlsOpen}">${esc(controlsLabel(tab, n))}<span class="chev">${state.controlsOpen ? "▴" : "▾"}</span></button>
+    ${state.controlsOpen ? `<div class="panel">${dayBar(n)}${modeBar(tab, n)}</div>` : ""}
+    ${staleWarning(state.tt, n)}`;
   if (!plans.length) {
     const next = shiftDay(state.tt, selDay(n), 1);
-    html += `<div class="card empty"><p>${emptyText}</p>${next
-      ? `<button class="btn primary" data-goto="${next}">See ${esc(dayLabel(next, n))} →</button>` : ""}</div>`;
+    html += `<section class="hero empty"><p>${emptyText}</p>${next
+      ? `<button class="btn primary" data-goto="${next}">See ${esc(dayLabel(next, n))} →</button>` : ""}</section>`;
   } else {
-    html += planCard(tab, plans[0], 0, n, heading);
+    html += heroHTML(tab, plans[0], n, heading);
     if (plans.length > 1) {
-      html += `<p class="section-title">${moreTitle}</p><div class="stack">${plans.slice(1).map((p, i) => planCard(tab, p, i + 1, n)).join("")}</div>`;
+      html += `<p class="section-title">${moreTitle}</p><div class="tlist">${plans.slice(1).map((p) => rowHTML(tab, p, n)).join("")}</div>`;
     }
   }
-  if (liveNote) html += `<p class="note">${liveNote}</p>`;
-  html += `<p class="note">Times are GO's schedule. Each plan has you on the platform ${state.settings.bufferMinutes} min before the scheduled departure, in case the train leaves early. TTC times are your own estimates (change them in Settings).</p>`;
   view.innerHTML = html;
-  wireDayBar(tab, n);
-  wireModeBar(tab);
+  view.querySelector("[data-controls]").addEventListener("click", () => { state.controlsOpen = !state.controlsOpen; render(); });
+  view.querySelectorAll("[data-goto]").forEach((b) => b.addEventListener("click", () => setDay(b.dataset.goto, n)));
+  view.querySelector(".trip-steps")?.addEventListener("toggle", (e) => { state.stepsOpen = e.target.open; });
+  if (state.controlsOpen) { wireDayBar(tab, n); wireModeBar(tab); }
   wireRows(tab);
 }
 
@@ -374,7 +427,7 @@ const TITLES = { work: "To work", home: "Home", settings: "Settings" };
 function render() {
   const n = now();
   if (state.day && state.day <= isoDate(n)) state.day = null; // a past day selected overnight -> today
-  $("#clock").textContent = fmtTime(n).text;
+  if (state.view === "settings") $("#status").textContent = "";
   $("#title").textContent = TITLES[state.view];
   for (const v of Object.keys(TITLES)) $(`#view-${v}`).hidden = v !== state.view;
   document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.view === state.view)));

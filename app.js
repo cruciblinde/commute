@@ -303,33 +303,57 @@ function controlsLabel(tab, n) {
   return v ? `Leave at ${textOf(v)}` : iso === today(n) ? "Leaving now" : "All day";
 }
 
+const FROM = { work: "Rutherford", home: "Downsview Park" };
+const TO = { work: "Downsview Park", home: "Rutherford" };
+const rideMin = (p) => Math.round((p.train.arriveAt - p.train.departAt) / 60000);
+// When the train actually leaves: live expected time if we have one, otherwise the schedule.
+const departs = (p) => (p.live && p.live.delayMin >= 1 ? new Date(p.train.departAt.getTime() + p.live.delayMin * 60000) : p.train.departAt);
+const arrives = (p) => (p.live && p.live.delayMin >= 1 ? new Date(p.train.arriveAt.getTime() + p.live.delayMin * 60000) : p.train.arriveAt);
+// "Leaves in 12 min" for trains today (within 24 h); null otherwise.
+function leavesIn(p, n) {
+  if (p.train.serviceDate !== today(n) || (p.live && p.live.cancelled)) return null;
+  return fmtCountdown(departs(p), n);
+}
+// The status pill GoTrack-style: live state when we have it, otherwise "Scheduled".
+function trainPill(p) {
+  if (p.live) {
+    if (p.live.cancelled) return `<span class="pill bad">Cancelled</span>`;
+    if (p.live.delayMin >= 1) return `<span class="pill bad">${p.live.delayMin} min late</span>`;
+    return `<span class="pill good">On time</span>`;
+  }
+  return `<span class="pill sched">Scheduled</span>`;
+}
+
 function heroHTML(tab, p, n, heading) {
   const isWork = tab === "work";
   const leaveNowMode = !isWork && state.ui.homeMode === "leave" && !state.leaveTime.home && p.train.serviceDate === today(n);
-  // What to count down to: the latest moment you can leave.
   const leaveTarget = leaveNowMode ? p.latestLeave : p.leave;
-  const cd = countdown(leaveTarget, n);
-  const verb = isWork ? "Leave home" : "Leave work";
-  let headline;
-  if (cd === null) headline = `<div class="count"><span class="pre">${verb} by</span><span class="cnum">${big(leaveTarget)}</span></div>`;
-  else if (cd <= 0) headline = `<div class="count"><span class="pre">${verb}</span><span class="cnum">now</span></div>`;
-  else headline = `<div class="count"><span class="pre">${verb} ${leaveNowMode ? "within" : "in"}</span><span class="cnum">${cd}<small>min</small></span></div>`;
   const plat = platformOf(p);
+  const inTxt = leavesIn(p, n);
+  const late = p.live && p.live.delayMin >= 1 && !p.live.cancelled;
+  const cd = countdown(leaveTarget, n);
+  const leaveWhen = cd === null ? "" : cd <= 0 ? " · now" : ` · in ${cd} min`;
+  const verb = isWork ? "Leave home" : "Leave work";
   return `
     <section class="hero">
-      <div class="hero-top"><span class="eyebrow">${heading}</span><span class="chips">${liveChip(p)}${isWork ? badge(p, false) : ""}</span></div>
-      ${headline}
-      <div class="journey">
-        <div class="jstop"><span>${isWork ? "Rutherford" : "Downsview Park"}</span><b>${T(p.train.departAt)}</b>${plat ? `<em>${plat}</em>` : ""}</div>
-        <div class="jtrack" aria-hidden="true"><i></i><small>${Math.round((p.train.arriveAt - p.train.departAt) / 60000)} min</small></div>
-        <div class="jstop end"><span>${isWork ? "Downsview Park" : "Rutherford"}</span><b>${T(p.train.arriveAt)}</b></div>
+      <div class="hero-top"><span class="eyebrow">${heading}</span>${trainPill(p)}</div>
+      <div class="dep">
+        <div class="dep-time">${late ? `<s>${T(p.train.departAt)}</s>` : ""}<span class="cnum">${big(departs(p))}</span></div>
+        ${inTxt ? `<div class="dep-in">Leaves ${inTxt === "now" ? "now" : inTxt}</div>` : ""}
       </div>
-      <div class="hfoot">${isWork ? `<span>Leave home by <b>${T(leaveTarget)}</b></span><span>At work <b>${T(p.arrive)}</b></span>` : `<span>Barrie line · northbound to Rutherford</span>`}</div>
-      ${p.live && p.live.delayMin >= 1 && !p.live.cancelled ? `<p class="hint late">Running ${p.live.delayMin} min late, expected ${T(new Date(p.train.departAt.getTime() + p.live.delayMin * 60000))}. Keep your plan: delays can shrink.</p>` : ""}
+      <div class="journey">
+        <div class="jstop"><span>${FROM[tab]}</span><b>${T(departs(p))}</b>${plat ? `<em>${plat}</em>` : ""}</div>
+        <div class="jtrack" aria-hidden="true"><i></i><small>${rideMin(p)} min</small></div>
+        <div class="jstop end"><span>${TO[tab]}</span><b>${T(arrives(p))}</b></div>
+      </div>
       ${p.live && p.live.cancelled ? `<p class="hint late">This train is cancelled. Look at the next one below.</p>` : ""}
+      <div class="plan">
+        <div class="plan-main"><span>${verb} by</span><b>${T(leaveTarget)}<i>${leaveWhen}</i></b></div>
+        ${isWork ? `<div class="plan-side"><span>At work</span><b>${T(p.arrive)}</b>${badge(p, true)}</div>` : `<div class="plan-side"><span>Back at car</span><b>${T(arrives(p))}</b></div>`}
+      </div>
     </section>
       <details class="trip-steps card" ${state.stepsOpen ? "open" : ""}>
-        <summary>Trip details</summary>
+        <summary>Full trip, door to door</summary>
         ${stepsHTML(p.steps)}
       </details>
 `;
@@ -340,15 +364,29 @@ function rowHTML(tab, p, n) {
   const k = keyOf(p);
   const open = state.open[tab].has(k);
   const plat = platformOf(p);
+  const inTxt = leavesIn(p, n);
+  const late = p.live && p.live.delayMin >= 1 && !p.live.cancelled;
   return `
-    <div class="trow${open ? " open" : ""}">
+    <div class="trow${open ? " open" : ""}${p.live && p.live.cancelled ? " gone" : ""}">
       <button class="trow-head" data-toggle="${esc(k)}" aria-expanded="${open}">
-        <span class="tt">${big(p.train.departAt)}</span>
-        <span class="tmid"><b>Leave by ${T(p.leave)}</b><span>${isWork ? "At work" : "Rutherford"} ${T(p.arrive)}${plat ? ` · ${plat}` : ""}</span></span>
-        <span class="tend"><span class="tchips">${statusChip(tab, p, true)}</span><span class="chev">${open ? "▴" : "▾"}</span></span>
+        <span class="tdep"><span class="tt">${big(departs(p))}</span>${late ? `<s>${T(p.train.departAt)}</s>` : ""}</span>
+        <span class="tmid"><b>→ ${T(arrives(p))} <em>${rideMin(p)} min</em></b><span>Leave ${isWork ? "home" : "work"} ${T(p.leave)}</span>${plat ? `<span class="tplat">${plat}</span>` : ""}</span>
+        <span class="tend">${p.live ? trainPill(p) : ""}${inTxt ? `<span class="tin">${inTxt.replace(/ h /, "h ").replace(/ min$/, "m").replace(/^in (\d+)m$/, "in $1 min")}</span>` : ""}${isWork ? `<span class="twork${p.onTime ? "" : " latework"}">Work ${T(p.arrive)}</span>` : ""}</span>
       </button>
-      ${open ? `<div class="trow-body">${stepsHTML(p.steps)}</div>` : ""}
+      ${open ? `<div class="trow-body">${isWork ? `<p class="rowmeta">At work ${T(p.arrive)} ${badge(p, false)}</p>` : ""}${stepsHTML(p.steps)}</div>` : ""}
     </div>`;
+}
+
+// How fresh the times are, under the list.
+function freshness(tab, n) {
+  const gen = new Date(state.tt.generatedAt);
+  const genTxt = `${gen.toLocaleDateString("en-CA", { month: "short", day: "numeric" })} at ${T(gen)}`;
+  const L = state.live[tab === "work" ? "RU" : "DW"];
+  const liveLine = liveEnabled(state.settings) && selDay(n) === today(n)
+    ? (L && L.data ? `Live delays from Metrolinx, updated ${T(new Date(L.data.fetchedAt))} (refreshes every 30 s).`
+      : L && L.error ? `Live delays unavailable right now, showing the schedule.` : `Getting live delays…`)
+    : `Live delays are off, so these are scheduled times. Turn on Live in Settings.`;
+  return `<p class="fresh">${liveLine}<br>Schedule from GO Transit, downloaded ${esc(genTxt)}. The app checks for a newer one every time you open it.</p>`;
 }
 
 function renderPlans(tab, plans, heading, moreTitle, emptyText, n) {
@@ -378,8 +416,9 @@ function renderPlans(tab, plans, heading, moreTitle, emptyText, n) {
   } else {
     html += heroHTML(tab, plans[0], n, heading);
     if (plans.length > 1) {
-      html += `<p class="section-title">${moreTitle} from ${tab === "work" ? "Rutherford" : "Downsview Park"}</p><div class="tlist">${plans.slice(1).map((p) => rowHTML(tab, p, n)).join("")}</div>`;
+      html += `<p class="section-title">${moreTitle} from ${FROM[tab]}</p><div class="tlist">${plans.slice(1).map((p) => rowHTML(tab, p, n)).join("")}</div>`;
     }
+    html += freshness(tab, n);
   }
   view.innerHTML = html;
   view.querySelector("[data-controls]").addEventListener("click", () => { state.controlsOpen = !state.controlsOpen; render(); });
@@ -418,7 +457,7 @@ function renderHome(n) {
     const base = leaveBase("home", n);
     const plans = eveningLeaveAt(tt, iso, base, settings, ROWS);
     const heading = state.leaveTime.home ? `If you leave work at ${fmtTime(base).text}`
-      : isToday ? "If you leave work now" : "First train of the day";
+      : isToday ? "Next train you can catch" : "First train of the day";
     renderPlans("home", plans, heading, "Later trains",
       isToday ? "No more trains to Rutherford you can catch today." : "No trains to Rutherford on this day.", n);
   } else {
@@ -513,6 +552,7 @@ function render() {
   if (state.view === "settings") $("#status").textContent = "";
   $("#kicker").textContent = state.view === "settings" ? "" : TITLES[state.view];
   $("#title").innerHTML = ROUTES[state.view];
+  $("#swap").hidden = state.view === "settings";
   for (const v of Object.keys(TITLES)) $(`#view-${v}`).hidden = v !== state.view;
   document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.view === state.view)));
   if (!state.tt) {
@@ -539,6 +579,12 @@ document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("cli
   render();
   window.scrollTo({ top: 0 });
 }));
+
+$("#swap").addEventListener("click", () => {
+  state.view = state.view === "work" ? "home" : "work";
+  render();
+  window.scrollTo({ top: 0 });
+});
 
 document.addEventListener("visibilitychange", () => { if (!document.hidden) render(); });
 setInterval(render, 20000);

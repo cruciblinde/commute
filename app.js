@@ -319,11 +319,12 @@ function heroHTML(tab, p, n, heading) {
     <section class="hero">
       <div class="hero-top"><span class="eyebrow">${heading}</span><span class="chips">${liveChip(p)}${isWork ? badge(p, false) : ""}</span></div>
       ${headline}
-      <div class="facts">
-        <div><span>${isWork ? "Leave by" : "Leave by"}</span><b>${T(leaveTarget)}</b></div>
-        <div><span>Train</span><b>${T(p.train.departAt)}</b>${plat ? `<em>${plat}</em>` : ""}</div>
-        <div><span>${isWork ? "At work" : "Rutherford"}</span><b>${T(p.arrive)}</b></div>
+      <div class="journey">
+        <div class="jstop"><span>${isWork ? "Rutherford" : "Downsview Park"}</span><b>${T(p.train.departAt)}</b>${plat ? `<em>${plat}</em>` : ""}</div>
+        <div class="jtrack" aria-hidden="true"><i></i><small>${Math.round((p.train.arriveAt - p.train.departAt) / 60000)} min</small></div>
+        <div class="jstop end"><span>${isWork ? "Downsview Park" : "Rutherford"}</span><b>${T(p.train.arriveAt)}</b></div>
       </div>
+      <div class="hfoot">${isWork ? `<span>Leave home by <b>${T(leaveTarget)}</b></span><span>At work <b>${T(p.arrive)}</b></span>` : `<span>Barrie line · northbound to Rutherford</span>`}</div>
       ${p.live && p.live.delayMin >= 1 && !p.live.cancelled ? `<p class="hint late">Running ${p.live.delayMin} min late, expected ${T(new Date(p.train.departAt.getTime() + p.live.delayMin * 60000))}. Keep your plan: delays can shrink.</p>` : ""}
       ${p.live && p.live.cancelled ? `<p class="hint late">This train is cancelled. Look at the next one below.</p>` : ""}
     </section>
@@ -366,7 +367,6 @@ function renderPlans(tab, plans, heading, moreTitle, emptyText, n) {
   $("#status").innerHTML = liveLine;
 
   let html = `
-    <div class="route">${tab === "work" ? "Rutherford → Downsview Park" : "Downsview Park → Rutherford"}</div>
     ${dateStrip(n)}
     <button class="controls" data-controls aria-expanded="${state.controlsOpen}"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>${esc(controlsLabel(tab, n))}<span class="chev">${state.controlsOpen ? "▴" : "▾"}</span></button>
     ${state.controlsOpen ? `<div class="panel">${modeBar(tab, n)}</div>` : ""}
@@ -378,7 +378,7 @@ function renderPlans(tab, plans, heading, moreTitle, emptyText, n) {
   } else {
     html += heroHTML(tab, plans[0], n, heading);
     if (plans.length > 1) {
-      html += `<p class="section-title">${moreTitle}</p><div class="tlist">${plans.slice(1).map((p) => rowHTML(tab, p, n)).join("")}</div>`;
+      html += `<p class="section-title">${moreTitle} from ${tab === "work" ? "Rutherford" : "Downsview Park"}</p><div class="tlist">${plans.slice(1).map((p) => rowHTML(tab, p, n)).join("")}</div>`;
     }
   }
   view.innerHTML = html;
@@ -419,7 +419,7 @@ function renderHome(n) {
     const plans = eveningLeaveAt(tt, iso, base, settings, ROWS);
     const heading = state.leaveTime.home ? `If you leave work at ${fmtTime(base).text}`
       : isToday ? "If you leave work now" : "First train of the day";
-    renderPlans("home", plans, heading, isToday ? "Backup and later trains" : "Later trains",
+    renderPlans("home", plans, heading, "Later trains",
       isToday ? "No more trains to Rutherford you can catch today." : "No trains to Rutherford on this day.", n);
   } else {
     const target = ui.homeTarget || settings.homeArriveBy;
@@ -501,12 +501,18 @@ function renderSettings() {
 
 // ---------------- Shell ----------------
 const TITLES = { work: "To work", home: "Home", settings: "Settings" };
+const ROUTES = {
+  work: `Rutherford <span class="arr">→</span> Downsview Park`,
+  home: `Downsview Park <span class="arr">→</span> Rutherford`,
+  settings: "Settings",
+};
 
 function render() {
   const n = now();
   if (state.day && state.day <= isoDate(n)) state.day = null; // a past day selected overnight -> today
   if (state.view === "settings") $("#status").textContent = "";
-  $("#title").textContent = TITLES[state.view];
+  $("#kicker").textContent = state.view === "settings" ? "" : TITLES[state.view];
+  $("#title").innerHTML = ROUTES[state.view];
   for (const v of Object.keys(TITLES)) $(`#view-${v}`).hidden = v !== state.view;
   document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.view === state.view)));
   if (!state.tt) {

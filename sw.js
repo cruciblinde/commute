@@ -2,7 +2,7 @@
 // Bump VERSION whenever app files change so phones pick up the new version.
 // Fetches skip the browser's HTTP cache ("reload"/"no-cache") so a new version never
 // gets filled with stale copies of the app files.
-const VERSION = "commute-v11";
+const VERSION = "commute-v12";
 const SHELL = [
   "./",
   "index.html",

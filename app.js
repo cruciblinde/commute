@@ -21,7 +21,7 @@ const state = {
   controlsOpen: false, // leave-at / arrive-by panel
   calOpen: false,      // month calendar
   calMonth: null,      // "YYYY-MM" shown in the calendar
-  stepsOpen: true,     // hero "Trip details" open
+  stepsOpen: false,    // "Trip details" open
 };
 
 const LIVE_EVERY_MS = 30000;
@@ -90,7 +90,7 @@ function badge(p, short = false) {
   if (!isWorkDay(p.train.serviceDate, state.settings) || p.train.departAt.getHours() >= 12) return "";
   if (p.onTime) return `<span class="badge ok">On time${short ? "" : " for work"}</span>`;
   const late = -p.minutesSpare;
-  return `<span class="badge late">Late${short ? "" : " for work"} · ${late} min</span>`;
+  return `<span class="badge late">${short ? `${late} min late` : `Late for work · ${late} min`}</span>`;
 }
 
 // ---------- shared pieces ----------
@@ -139,7 +139,7 @@ function dateStrip(n) {
     <div class="dstrip" role="tablist" aria-label="Day">
       ${days.map((d) => { const [a, b] = label(d); return `<button class="dchip${d === sel ? " on" : ""}" data-day="${d}"><span>${a}</span>${b ? `<b>${b}</b>` : ""}</button>`; }).join("")}
       <button class="dchip cal${inStrip ? "" : " on"}${state.calOpen ? " open" : ""}" data-cal aria-expanded="${state.calOpen}">
-        <span>${inStrip ? "📅" : esc(selText.split(",")[0])}</span><b>${inStrip ? "Calendar" : esc(selText.replace(/^\w+,\s*/, ""))}</b>
+        ${inStrip ? `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3.5 10h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>More</span>` : `<span>${esc(selText.split(", ")[1].split(" ")[0])}</span><b>${d}</b>`}
       </button>
     </div>
     ${state.calOpen ? calendarHTML(n) : ""}`;
@@ -326,11 +326,12 @@ function heroHTML(tab, p, n, heading) {
       </div>
       ${p.live && p.live.delayMin >= 1 && !p.live.cancelled ? `<p class="hint late">Running ${p.live.delayMin} min late, expected ${T(new Date(p.train.departAt.getTime() + p.live.delayMin * 60000))}. Keep your plan: delays can shrink.</p>` : ""}
       ${p.live && p.live.cancelled ? `<p class="hint late">This train is cancelled. Look at the next one below.</p>` : ""}
-      <details class="trip-steps" ${state.stepsOpen ? "open" : ""}>
+    </section>
+      <details class="trip-steps card" ${state.stepsOpen ? "open" : ""}>
         <summary>Trip details</summary>
         ${stepsHTML(p.steps)}
       </details>
-    </section>`;
+`;
 }
 
 function rowHTML(tab, p, n) {
@@ -342,8 +343,8 @@ function rowHTML(tab, p, n) {
     <div class="trow${open ? " open" : ""}">
       <button class="trow-head" data-toggle="${esc(k)}" aria-expanded="${open}">
         <span class="tt">${big(p.train.departAt)}</span>
-        <span class="tmid"><b>Leave by ${T(p.leave)}</b><span>${isWork ? "At work" : "Rutherford"} ${T(p.arrive)}${plat ? ` · ${plat}` : ""}</span><span class="tchips">${statusChip(tab, p, true)}</span></span>
-        <span class="chev">${open ? "▴" : "▾"}</span>
+        <span class="tmid"><b>Leave by ${T(p.leave)}</b><span>${isWork ? "At work" : "Rutherford"} ${T(p.arrive)}${plat ? ` · ${plat}` : ""}</span></span>
+        <span class="tend"><span class="tchips">${statusChip(tab, p, true)}</span><span class="chev">${open ? "▴" : "▾"}</span></span>
       </button>
       ${open ? `<div class="trow-body">${stepsHTML(p.steps)}</div>` : ""}
     </div>`;
@@ -367,7 +368,7 @@ function renderPlans(tab, plans, heading, moreTitle, emptyText, n) {
   let html = `
     <div class="route">${tab === "work" ? "Rutherford → Downsview Park" : "Downsview Park → Rutherford"}</div>
     ${dateStrip(n)}
-    <button class="controls" data-controls aria-expanded="${state.controlsOpen}">🕐 ${esc(controlsLabel(tab, n))}<span class="chev">${state.controlsOpen ? "▴" : "▾"}</span></button>
+    <button class="controls" data-controls aria-expanded="${state.controlsOpen}"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>${esc(controlsLabel(tab, n))}<span class="chev">${state.controlsOpen ? "▴" : "▾"}</span></button>
     ${state.controlsOpen ? `<div class="panel">${modeBar(tab, n)}</div>` : ""}
     ${staleWarning(state.tt, n)}`;
   if (!plans.length) {

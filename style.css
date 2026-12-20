@@ -311,3 +311,4 @@ input[type="checkbox"] { width: 24px !important; height: 24px; accent-color: var
 .twork.latework { color: var(--red); font-weight: 700; }
 .trow-head { grid-template-columns: 74px 1fr auto; gap: 8px; } .tt { font-size: 19px; }
 .tmid > span.tplat { color: var(--olive); font-weight: 700; font-size: 12px; }
+.swap[hidden] { display: none; }

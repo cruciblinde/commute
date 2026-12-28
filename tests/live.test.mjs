@@ -1,7 +1,8 @@
 // Run: TZ=America/Toronto node --test tests/live.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { tripNumber, applyLive, liveText, liveEnabled, fetchLive } from "../live.js";
+import { liveEnabled, fetchLive } from "../live.js";
+import { DEFAULTS, trainsOn, morningLeaveAt, eveningLeaveAt, fmtTime } from "../logic.js";
 import { normalize } from "../worker/src/index.js";
 import worker from "../worker/src/index.js";
 
@@ -58,15 +59,58 @@ test("worker end to end with a fake Metrolinx API", async () => {
   }
 });
 
-test("app matches live data to timetable trains by trip number", () => {
-  assert.equal(tripNumber("20261214-BR-6108"), "6108");
-  const plans = [{ train: { trip: "20261214-BR-6108" } }, { train: { trip: "20261214-BR-6608" } }];
-  const out = applyLive(plans, { trains: normalize(NEXT, EXC, "RU") });
-  assert.equal(out[0].live.delayMin, 3);
-  assert.equal(out[1].live, undefined);
-  assert.equal(liveText(out[0].live), "Live: 3 min late · expected 7:53 am");
-  assert.equal(liveText({ delayMin: 0 }), "Live: on time");
-  assert.equal(liveText({ cancelled: true }), "Cancelled");
+const tt = {
+  days: { "2026-12-13": "W", "2026-12-14": "W" },
+  schedules: { W: {
+    southbound: [
+      { depart: "07:50", arrive: "07:59", trip: "20261214-BR-6108" },
+      { depart: "08:10", arrive: "08:19", trip: "20261214-BR-6808" },
+      { depart: "08:25", arrive: "08:34", trip: "20261214-BR-6908" },
+      { depart: "09:19", arrive: "09:28", trip: "20261214-BR-6608" },
+    ],
+    northbound: [
+      { depart: "17:12", arrive: "17:22", trip: "20261214-BR-6325" },
+      { depart: "17:27", arrive: "17:37", trip: "20261214-BR-6627" },
+    ],
+  } },
+};
+const D = "2026-12-14";
+const at = (h, m) => new Date(2026, 11, 14, h, m);
+const text = (d) => fmtTime(d).text;
+const liveAt = (h, m, trains) => ({ fetchedAt: at(h, m).toISOString(), trains });
+
+test("live data is matched to timetable trains by trip number, for today only", () => {
+  const live = liveAt(7, 41, normalize(NEXT, EXC, "RU"));
+  const [a, b, c, d] = trainsOn(tt, D, "southbound", live);
+  assert.equal(a.delayMin, 3);
+  assert.equal(text(a.leavesAt), "7:53 am");
+  assert.equal(text(a.reachesAt), "8:02 am");
+  assert.equal(b.delayMin, 0);
+  assert.equal(c.cancelled, true);
+  assert.equal(d.live, null);
+  // trip numbers repeat daily: yesterday's 6108 must not pick up today's delay
+  assert.equal(trainsOn(tt, "2026-12-13", "southbound", live)[0].live, null);
+});
+
+test("a late train moves your arrival at work, but not when to leave home", () => {
+  const live = liveAt(7, 10, [{ trip: "6108", delayMin: 25, cancelled: false }]);
+  const [p] = morningLeaveAt(tt, D, at(7, 10), DEFAULTS, 5, live);
+  assert.equal(text(p.latestLeave), "7:28 am");
+  assert.equal(text(p.atWork), "8:56 am");
+  assert.equal(p.onTime, false);
+});
+
+test("a train running early makes you leave earlier, and drops out if you can't make it", () => {
+  const live = liveAt(16, 0, [{ trip: "6325", delayMin: -4, cancelled: false }]);
+  assert.equal(text(eveningLeaveAt(tt, D, at(16, 20), DEFAULTS, 5, live)[0].latestLeave), "4:23 pm");
+  assert.equal(text(eveningLeaveAt(tt, D, at(16, 25), DEFAULTS, 5, live)[0].train.departAt), "5:27 pm");
+});
+
+test("a cancelled train isn't the one your trip is timed for", () => {
+  const live = liveAt(16, 0, [{ trip: "6325", delayMin: 0, cancelled: true }]);
+  const [x, y] = eveningLeaveAt(tt, D, at(16, 20), DEFAULTS, 5, live);
+  assert.equal(x.train.cancelled, true);
+  assert.equal(text(y.leave), "4:20 pm");
 });
 
 test("live stays off unless switched on with a relay and code", async () => {

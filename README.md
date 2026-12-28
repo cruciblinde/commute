@@ -5,17 +5,19 @@ Downsview Park GO**, plus TTC Line 1 / Line 2 to and from 2 Bloor St W.
 
 **Open it:** https://cruciblinde.github.io/commute/
 
-- **To work** and **Home** each have a **Leave at / Arrive by** switch.
-  - *Leave at* (now, or a time you pick): the next train you can catch, with a leave-by time,
-    the full step-by-step trip and your arrival time. The following 4 trains are collapsed below; tap to open.
-  - *Arrive by* (8:50 at work, or a time at Rutherford): the latest train that gets you there,
-    then earlier options.
-- A **day picker** at the top (arrows or tap for a calendar) shows one day at a time.
-- Morning trains are marked **On time / Late for work**.
-- Every plan puts you on the GO platform a few minutes (default 2) **before** the scheduled
-  departure, in case the train leaves early.
-- **Settings**: every timing (home → platform 20, Downsview Park → office 32, office → Line 1 at
+- **To work** and **Going home** each open on the next train you can catch if you leave now, with the
+  minutes you have to spare (tight / good / calm) and the latest time to leave.
+- **Leaving in** 15 min, 30 min, 1 hour, or **Set time** for an exact leave-at or arrive-by time.
+- Below that: the train between the two stations right now (estimated from the timetable), trains you
+  could still board if you're already at the station, and later trains. Tap one for its steps.
+- A row of days and a month calendar show one day at a time. Weekdays with holiday or reduced
+  service are flagged.
+- Morning trains are marked **on time** or late for work.
+- Every plan puts you on the GO platform a few minutes (default 2) **before** the train is due, in
+  case it leaves early.
+- **Settings**: every timing (home to platform 20, Downsview Park to office 32, office to Line 1 at
   St George 10, Line 1 30, stairs 3, buffer 2, arrive-by times). Saved on the phone only.
+- Opening it again after 10 minutes away starts fresh at "leave now", and new versions load by themselves.
 
 Scheduled times by default: no API key needed. Optional live delays for your own copy are prepared in [worker/](worker/README.md) (off by default). The TTC part is a fixed estimate.
 

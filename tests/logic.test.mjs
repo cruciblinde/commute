@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   DEFAULTS, legMinutes, trainsFrom, morningTrip, morningLeaveAt, morningArriveBy,
-  eveningLeaveAt, eveningArriveBy, eveningMinutes, fmtTime, shiftDay,
+  eveningLeaveAt, eveningArriveBy, eveningMinutes, fmtTime, fmtCountdown, shiftDay,
+  slackMinutes, comfort, departuresFrom, trainUnderway, unusualWeekday,
 } from "../logic.js";
 
 const tt = {
@@ -134,4 +135,41 @@ test("real timetable.json loads and has weekday trains", () => {
       }
     }
   }
+});
+
+test("slack: leaving at 3:37 for the 4:46 is calm, with 24 minutes to spare", () => {
+  const real = { days: { "2026-12-23": "H" }, schedules: { H: { southbound: [], northbound: [
+    { depart: "16:12", arrive: "16:22", trip: "a" }, { depart: "16:46", arrive: "16:56", trip: "b" }] } } };
+  const from = new Date(2026, 11, 23, 15, 37);
+  const [p] = eveningLeaveAt(real, "2026-12-23", from, S);
+  assert.equal(p.train.trip, "b"); // 4:12 can't be reached
+  assert.equal(t(p.latestLeave), "4:01 pm");
+  assert.equal(slackMinutes(p, from), 24);
+  assert.deepEqual([0, 2, 3, 9, 10, 60].map(comfort), ["tight", "tight", "fine", "fine", "calm", "calm"]);
+});
+
+test("after midnight, last night's late trains still count as today's", () => {
+  const n = new Date(2026, 11, 12, 0, 5); // Friday night, 12:05 am Saturday
+  assert.deepEqual(departuresFrom(tt, "2026-12-12", "northbound", n).map((x) => x.trip).slice(0, 1), ["z"]);
+  assert.equal(eveningLeaveAt(tt, "2026-12-12", new Date(2026, 11, 11, 23, 20), S).some((p) => p.train.trip === "z"), false);
+  assert.equal(eveningLeaveAt(tt, "2026-12-12", n, { ...S, eveLine1: 0, eveToStGeorge: 0, eveBoard: 0 })[0].train.trip, "z");
+});
+
+test("station view: trains still to come, and the one on the way", () => {
+  const n = new Date(2026, 11, 11, 17, 15);
+  assert.deepEqual(departuresFrom(tt, "2026-12-11", "northbound", n).map((x) => x.trip), ["y", "z"]);
+  assert.equal(trainUnderway(tt, "2026-12-11", "northbound", n).trip, "x");
+  assert.equal(trainUnderway(tt, "2026-12-11", "northbound", new Date(2026, 11, 11, 17, 22)), null);
+});
+
+test("holiday service on a weekday is flagged, weekends and usual days are not", () => {
+  const two = { days: { "2026-12-28": "E", "2026-12-29": "W", "2026-12-30": "W", "2027-01-02": "E" }, schedules: {
+    W: tt.schedules.W, E: { southbound: tt.schedules.W.southbound.slice(0, 1), northbound: [] } } };
+  assert.deepEqual(unusualWeekday(two, "2026-12-28", "southbound"), { trains: 1, usual: 4 });
+  assert.equal(unusualWeekday(two, "2026-12-29", "southbound"), null);
+  assert.equal(unusualWeekday(two, "2027-01-02", "southbound"), null);
+});
+
+test("countdowns round down", () => {
+  assert.equal(fmtCountdown(new Date(2026, 0, 1, 9, 10, 0), new Date(2026, 0, 1, 9, 0, 40)), "in 9 min");
 });

@@ -2,7 +2,7 @@
 // Bump VERSION whenever app files change so phones pick up the new version.
 // Fetches skip the browser's HTTP cache ("reload"/"no-cache") so a new version never
 // gets filled with stale copies of the app files.
-const VERSION = "commute-v14";
+const VERSION = "commute-v15";
 const SHELL = [
   "./",
   "index.html",
@@ -43,14 +43,7 @@ self.addEventListener("fetch", (e) => {
     );
     return;
   }
-  // App files: answer from cache instantly, refresh the cache in the background.
-  e.respondWith(
-    caches.match(req, { ignoreSearch: true }).then((cached) => {
-      const fresh = fetch(req, { cache: "no-cache" }).then((res) => {
-        if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); }
-        return res;
-      }).catch(() => cached);
-      return cached || fresh;
-    })
-  );
+  // App files: straight from this version's cache. They only change together, when VERSION
+  // changes, so the phone never mixes files from two versions.
+  e.respondWith(caches.match(req, { ignoreSearch: true }).then((cached) => cached || fetch(req)));
 });
